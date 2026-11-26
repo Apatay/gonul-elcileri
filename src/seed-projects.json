@@ -17,7 +17,18 @@
   "actions": "Kırtasiye, kitap ve okul çantası topladık ve köy okullarına ulaştırdık.\nEğitim setleri, boyama kitapları, harita ve atlaslar gönderdik.\nOkuma saatleri, resim atölyeleri, bilgi yarışmaları ve oyunlar düzenledik.",
   "goal": "Okullara tablet, bilgisayar ve eğitim yazılımı ulaştırmak.",
   "region": "Ağrı, Şanlıurfa, Batman, Diyarbakır, Şırnak, Van",
-  "support_text": "Kurumunuz bir okulun tüm yıllık ihtiyacını üstlenebilir."
+  "support_text": "Kurumunuz bir okulun tüm yıllık ihtiyacını üstlenebilir.",
+  "en": {
+   "name": "One Pencil, One Smile",
+   "summary": "Stationery, books and workshops for village schools.",
+   "card_stat": "6 provinces",
+   "status_line": "Ongoing",
+   "lead": "We deliver stationery, books and learning materials to village schools in eastern and south-eastern Türkiye, and make learning fun with reading hours and workshops.",
+   "problem": "In many village schools in the region, students have limited access to basic stationery, books and reading materials.",
+   "actions": "We collected stationery, books and school bags and delivered them to village schools.\nWe sent learning kits, colouring books, maps and atlases.\nWe ran reading hours, art workshops, quizzes and games.",
+   "goal": "Bringing tablets, computers and educational software to schools.",
+   "support_text": "Your company can cover a school's needs for a whole year."
+  }
  },
  {
   "slug": "gencler-cocuklarimizla",
@@ -32,7 +43,12 @@
   "icon": "",
   "sort": 1,
   "volunteers": "125",
-  "hours": "3.080"
+  "hours": "3.080",
+  "en": {
+   "name": "Youth Meet Our Children",
+   "summary": "Weekly visits to a children's home for two years.",
+   "card_stat": "125 volunteers · 3,080 hours"
+  }
  },
  {
   "slug": "yeseren-umutlar",
@@ -45,7 +61,11 @@
   "cover_pos": "30% 70%",
   "color": "",
   "icon": "",
-  "sort": 2
+  "sort": 2,
+  "en": {
+   "name": "Growing Hopes",
+   "summary": "Tree planting and environmental awareness events."
+  }
  },
  {
   "slug": "gencler-buyuklerimizle",
@@ -58,7 +78,12 @@
   "cover_pos": "50% 50%",
   "color": "var(--soft)",
   "icon": "<svg aria-hidden=\"true\" width=\"64\" height=\"64\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--p)\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"></path><circle cx=\"9\" cy=\"7\" r=\"4\"></circle><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"></path><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"></path></svg>",
-  "sort": 3
+  "sort": 3,
+  "en": {
+   "name": "Youth Meet Our Elders",
+   "summary": "Conversation, music and celebrations at care homes.",
+   "card_stat": "55 volunteers · 1,540 hours"
+  }
  },
  {
   "slug": "gencler-sayginlarimizla",
@@ -71,7 +96,12 @@
   "cover_pos": "50% 50%",
   "color": "var(--soft)",
   "icon": "<svg aria-hidden=\"true\" width=\"64\" height=\"64\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--p)\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"></path><circle cx=\"9\" cy=\"7\" r=\"4\"></circle><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"></path><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"></path></svg>",
-  "sort": 4
+  "sort": 4,
+  "en": {
+   "name": "Youth Meet Elders",
+   "summary": "Cultural gatherings with the municipality's seniors' club.",
+   "card_stat": "14 weeks · ~945 hours"
+  }
  },
  {
   "slug": "gencler-ustalarla",
@@ -84,7 +114,12 @@
   "cover_pos": "50% 50%",
   "color": "var(--soft)",
   "icon": "<svg aria-hidden=\"true\" width=\"64\" height=\"64\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--p)\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m11 17 2 2a1 1 0 1 0 3-3\"></path><path d=\"m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4\"></path><path d=\"m21 3 1 11h-2\"></path><path d=\"M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3\"></path><path d=\"M3 4h8\"></path></svg>",
-  "sort": 5
+  "sort": 5,
+  "en": {
+   "name": "Youth Meet Masters",
+   "summary": "Craft apprenticeships, from coppersmithing to filigree.",
+   "card_stat": "7 crafts"
+  }
  },
  {
   "slug": "gencler-unlulerle",
@@ -97,7 +132,11 @@
   "cover_pos": "50% 50%",
   "color": "var(--soft)",
   "icon": "<svg aria-hidden=\"true\" width=\"64\" height=\"64\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--p)\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z\"></path><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\"></path><line x1=\"12\" x2=\"12\" y1=\"19\" y2=\"22\"></line></svg>",
-  "sort": 6
+  "sort": 6,
+  "en": {
+   "name": "Youth Meet Role Models",
+   "summary": "Talks with figures from the arts, sport and science."
+  }
  },
  {
   "slug": "paylastikca-guzel",
@@ -110,7 +149,12 @@
   "cover_pos": "50% 50%",
   "color": "#F6ECD9",
   "icon": "<svg aria-hidden=\"true\" width=\"64\" height=\"64\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--p)\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 8 12 3 3 8v8l9 5 9-5z\"></path><path d=\"M3 8l9 5 9-5\"></path><path d=\"M12 13v8\"></path></svg>",
-  "sort": 7
+  "sort": 7,
+  "en": {
+   "name": "Sharing Makes Us Better",
+   "summary": "Winter clothing, stationery and school supplies.",
+   "card_stat": "4 regions"
+  }
  },
  {
   "slug": "bilincli-minikler",
@@ -123,7 +167,11 @@
   "cover_pos": "50% 50%",
   "color": "#DCE8F2",
   "icon": "<svg aria-hidden=\"true\" width=\"64\" height=\"64\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--p)\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z\"></path><path d=\"M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5\"></path></svg>",
-  "sort": 8
+  "sort": 8,
+  "en": {
+   "name": "Little Learners",
+   "summary": "Online lessons from students to younger children."
+  }
  },
  {
   "slug": "sesli-kutuphane",
@@ -136,7 +184,11 @@
   "cover_pos": "50% 50%",
   "color": "#ECE6F3",
   "icon": "<svg aria-hidden=\"true\" width=\"64\" height=\"64\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--p)\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z\"></path><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\"></path><line x1=\"12\" x2=\"12\" y1=\"19\" y2=\"22\"></line></svg>",
-  "sort": 9
+  "sort": 9,
+  "en": {
+   "name": "Audio Library",
+   "summary": "Audiobook recordings for visually impaired people."
+  }
  },
  {
   "slug": "engel-tanimiyoruz",
@@ -149,7 +201,11 @@
   "cover_pos": "50% 50%",
   "color": "#ECE6F3",
   "icon": "<svg aria-hidden=\"true\" width=\"64\" height=\"64\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--p)\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"4\" r=\"2\"></circle><path d=\"M5 9h14\"></path><path d=\"M12 9v5\"></path><path d=\"M8 21l4-7 4 7\"></path></svg>",
-  "sort": 10
+  "sort": 10,
+  "en": {
+   "name": "No Barriers",
+   "summary": "Regular visits to rehabilitation centres."
+  }
  },
  {
   "slug": "kadinin-sesi",
@@ -162,7 +218,11 @@
   "cover_pos": "50% 50%",
   "color": "#ECE6F3",
   "icon": "<svg aria-hidden=\"true\" width=\"64\" height=\"64\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--p)\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z\"></path><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\"></path><line x1=\"12\" x2=\"12\" y1=\"19\" y2=\"22\"></line></svg>",
-  "sort": 11
+  "sort": 11,
+  "en": {
+   "name": "Women's Voice",
+   "summary": "Seminars and solidarity against violence towards women."
+  }
  },
  {
   "slug": "bir-patiye-el-at",
@@ -175,7 +235,12 @@
   "cover_pos": "50% 50%",
   "color": "#F3E7DD",
   "icon": "<svg aria-hidden=\"true\" width=\"64\" height=\"64\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--p)\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"5\" cy=\"10\" r=\"2\"></circle><circle cx=\"9\" cy=\"5\" r=\"2\"></circle><circle cx=\"15\" cy=\"5\" r=\"2\"></circle><circle cx=\"19\" cy=\"10\" r=\"2\"></circle><path d=\"M12 12c-3 0-5 3-5 5.5S9 21 12 21s5-1 5-3.5S15 12 12 12z\"></path></svg>",
-  "sort": 12
+  "sort": 12,
+  "en": {
+   "name": "Lend a Paw",
+   "summary": "Weekly food distribution on the seafront.",
+   "card_stat": "Every week"
+  }
  },
  {
   "slug": "20-cocuk-20-hayal",
@@ -188,6 +253,11 @@
   "cover_pos": "50% 50%",
   "color": "var(--as)",
   "icon": "<svg aria-hidden=\"true\" width=\"64\" height=\"64\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"var(--p)\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M11.5 2.5 14 8l6 .5-4.5 4 1.5 6-5.5-3.5L6 18.5l1.5-6L3 8.5 9 8z\"></path></svg>",
-  "sort": 13
+  "sort": 13,
+  "en": {
+   "name": "20 Children 20 Dreams",
+   "summary": "Making children's dreams visible.",
+   "card_stat": "20 dreams"
+  }
  }
 ]

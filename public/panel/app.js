@@ -69,6 +69,10 @@ const I = {
 };
 const ic = (k, size = 20, color = 'currentColor') => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
 
+// İngilizce alanlar için açılır bölüm
+const enBox = (inner, open) => `<details class="card en" ${open ? 'open' : ''}><summary><b>İngilizce</b> <span class="hint">(isteğe bağlı · boş bırakılan alanda Türkçesi görünür)</span></summary><div class="enin">${inner}</div></details>`;
+function pickEn(d, keys) { const o = {}; for (const k of keys) o[k] = d['en_' + k] || ''; return o; }
+
 // ---------- fotoğraf hazırlama ----------
 async function shrink(file, { max = 1600, type = 'image/jpeg', q = 0.82 } = {}) {
   if (!/^image\//.test(file.type) && !/\.(jpe?g|png|webp|heic)$/i.test(file.name)) throw new Error(`${file.name}: fotoğraf dosyası değil.`);
@@ -308,6 +312,11 @@ async function viewEventEdit(id) {
      <label class="field"><span>Süre (saat)</span><input type="number" min="0" step="0.5" name="hours" value="${v(ev.hours)}"></label>
     </div>
    </div>
+   ${enBox(`
+    <label class="field"><span>Title</span><input type="text" name="en_title" value="${v(ev.en?.title)}" maxlength="140"></label>
+    <label class="field"><span>Short summary</span><textarea name="en_summary" rows="3" maxlength="1200">${v(ev.en?.summary)}</textarea></label>
+    <label class="field"><span>Full text</span><textarea name="en_body" rows="5" maxlength="8000">${v(ev.en?.body)}</textarea></label>
+    <label class="field"><span>Faydalanıcı kim? (İngilizce)</span><input type="text" name="en_beneficiary_label" value="${v(ev.en?.beneficiary_label)}" maxlength="40" placeholder="children, elders, students…"></label>`, ev.en && (ev.en.title || ev.en.summary))}
    <div class="card"><h2>Fotoğraflar</h2>
     ${can('photos') ? `<div class="drop" id="drop">${ic('img', 30, 'var(--p)')}<b>Fotoğrafları sürükleyin ya da seçin</b><span class="hint">İlk fotoğraf kapak olur · en fazla 20 adet · otomatik küçültülür</span>
      <label class="btn line sm" style="cursor:pointer">Bilgisayardan / telefondan seç<input type="file" accept="image/*" multiple id="pick" class="sr" style="position:absolute;width:1px;height:1px;opacity:0"></label></div>` : `<p class="hint" style="margin:0">Fotoğraf yükleme yetkiniz yok.</p>`}
@@ -355,7 +364,7 @@ async function viewEventEdit(id) {
       if (!confirm('Bu etkinlik ve fotoğrafları kalıcı olarak silinsin mi?')) return;
       await api('/events/' + ev.id, { method: 'DELETE' }); toast('Etkinlik silindi.'); location.hash = 'etkinlikler'; return;
     }
-    const d = formData(f); d.photos = photos; d.action = act;
+    const d = formData(f); d.photos = photos; d.action = act; d.en = pickEn(d, ['title', 'summary', 'body', 'beneficiary_label']);
     if (!d.title.trim()) { $('[name=title]', f).focus(); throw new Error('Başlık yazın.'); }
     const r = await api(isNew ? '/events' : '/events/' + ev.id, { method: isNew ? 'POST' : 'PUT', body: d });
     const msg = { draft: 'Taslak kaydedildi.', submit: r.event.status === 'published' ? 'Yayınlandı!' : 'Onaya gönderildi. Teşekkürler!', publish: 'Yayınlandı!', unpublish: 'Yayından kaldırıldı.', reject: 'Taslağa geri gönderildi.' }[act];
@@ -381,6 +390,7 @@ async function viewProjectEdit(slug) {
   const p = isNew ? { name: '', area: '', sdg: '', summary: '', visible: true, sort: prj.length, stats: [] } : prj.find((x) => x.slug === slug);
   if (!p) throw new Error('Proje bulunamadı.');
   const v = (k) => esc(p[k] ?? '');
+  const E = (k) => esc(p.en?.[k] ?? '');
   const areas = [...new Set(prj.map((x) => x.area).filter(Boolean))];
   const stats = [...(p.stats || []), {}, {}, {}, {}].slice(0, 4);
   const F = (name, label, hint = '', type = 'text', max = 300) => `<label class="field"><span>${label}</span><input type="${type}" name="${name}" value="${v(name)}" maxlength="${max}">${hint ? `<small>${hint}</small>` : ''}</label>`;
@@ -405,6 +415,19 @@ async function viewProjectEdit(slug) {
      ${F('quote_by', 'Alıntının sahibi', 'Örn. “A. K., öğretmen · Van”', 'text', 120)}
      ${T('goal', 'Sıradaki hedef', '', 3)}
     </div>
+    ${enBox(`
+     <label class="field"><span>Project name</span><input type="text" name="en_name" value="${E('name')}" maxlength="120"></label>
+     <label class="field"><span>Card summary</span><input type="text" name="en_summary" value="${E('summary')}" maxlength="300"></label>
+     <div class="row2"><label class="field"><span>Card figure</span><input type="text" name="en_card_stat" value="${E('card_stat')}" maxlength="60" placeholder="e.g. 6 provinces"></label>
+     <label class="field"><span>UN goal</span><input type="text" name="en_sdg" value="${E('sdg')}" maxlength="60" placeholder="Boşsa SKA numarasından otomatik"></label></div>
+     <label class="field"><span>Status</span><input type="text" name="en_status_line" value="${E('status_line')}" maxlength="80" placeholder="e.g. Ongoing"></label>
+     <label class="field"><span>Intro paragraph</span><textarea name="en_lead" rows="3">${E('lead')}</textarea></label>
+     <label class="field"><span>The challenge</span><textarea name="en_problem" rows="3">${E('problem')}</textarea></label>
+     <label class="field"><span>What we did</span><textarea name="en_actions" rows="4">${E('actions')}</textarea><small>Her maddeyi ayrı satıra yazın.</small></label>
+     <div class="field"><span class="lbl">Result labels</span>${stats.map((s, i) => `<input type="text" name="sle${i}" value="${esc((p.en?.stat_labels || [])[i] || '')}" placeholder="${esc(s.label || 'Label ' + (i + 1))}" aria-label="Result label ${i + 1}" maxlength="50">`).join('')}</div>
+     <label class="field"><span>Quote</span><textarea name="en_quote" rows="2">${E('quote')}</textarea></label>
+     <label class="field"><span>Next goal</span><textarea name="en_goal" rows="2">${E('goal')}</textarea></label>
+     <label class="field"><span>Support box sentence</span><input type="text" name="en_support_text" value="${E('support_text')}" maxlength="300"></label>`, false)}
    </div>
    <div style="display:flex;flex-direction:column;gap:20px">
     <div class="card"><h2>Kapak fotoğrafı</h2>
@@ -435,7 +458,8 @@ async function viewProjectEdit(slug) {
   });
   f.onsubmit = (e) => { e.preventDefault(); busy($('button[type=submit]', f), async () => {
     const d = formData(f);
-    d.stats = [0, 1, 2, 3].map((i) => ({ value: d['sv' + i], label: d['sl' + i] }));
+    d.stats = [0, 1, 2, 3].map((i) => ({ value: d['sv' + i], label: d['sl' + i], label_en: d['sle' + i] }));
+    d.en = pickEn(d, ['name', 'summary', 'card_stat', 'sdg', 'status_line', 'lead', 'problem', 'actions', 'goal', 'support_text', 'quote']);
     const r = await api(isNew ? '/projects' : '/projects/' + p.slug, { method: isNew ? 'POST' : 'PUT', body: d });
     S.projects = null; toast('Proje kaydedildi.');
     if (isNew) location.hash = 'proje/' + r.project.slug;
@@ -459,6 +483,8 @@ async function viewPartners(editId) {
     <label class="field"><span>Kurum adı</span><input type="text" name="name" value="${esc(cur.name)}" maxlength="120" required></label>
     <label class="field"><span>Yeri</span><select name="tier">${Object.entries(TIERS).map(([k, t]) => `<option value="${k}" ${cur.tier === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <label class="field"><span>Alt yazı</span><input type="text" name="note" value="${esc(cur.note || '')}" maxlength="120" placeholder="Örn. Bir Kalem Bir Tebessüm sponsoru"></label>
+    <div class="row2"><label class="field"><span>Adı (İngilizce)</span><input type="text" name="name_en" value="${esc(cur.name_en || '')}" maxlength="120" placeholder="Boşsa aynısı"></label>
+    <label class="field"><span>Alt yazı (İngilizce)</span><input type="text" name="note_en" value="${esc(cur.note_en || '')}" maxlength="120"></label></div>
     <label class="field"><span>Web sitesi <small>(isteğe bağlı)</small></span><input type="url" name="url" value="${esc(cur.url || '')}" placeholder="https://"></label>
     <div class="field"><span class="lbl">Logo</span><div class="logo-prev" id="lp"></div>
      <label class="btn line sm" style="cursor:pointer;align-self:flex-start">Logo yükle (PNG / JPG)<input type="file" accept="image/png,image/jpeg,image/webp" id="lpick" style="position:absolute;width:1px;height:1px;opacity:0"></label>
@@ -486,7 +512,8 @@ async function viewNumbers() {
   const rows = [...d.numbers, ...Array(6).fill({ value: '', label: '' })].slice(0, Math.max(5, d.numbers.length));
   shell('rakamlar', 'Rakamları güncelle', 'Ana sayfadaki rakam bandı buradan beslenir.', `<div class="cols">
    <form class="card" id="nf" novalidate><h2>Ana sayfa rakamları</h2><p class="hint" style="margin:0">Rakamı boş bırakırsanız o kutu sitede görünmez.</p>
-    ${rows.map((n, i) => `<div class="row2"><label class="field"><span>Rakam ${i + 1}</span><input type="text" name="v${i}" value="${esc(n.value)}" maxlength="30" placeholder="Örn. 1.700"></label><label class="field"><span>Açıklama</span><input type="text" name="l${i}" value="${esc(n.label)}" maxlength="60"></label></div>`).join('')}
+    ${rows.map((n, i) => `<div class="numrow"><div class="row2"><label class="field"><span>Rakam ${i + 1}</span><input type="text" name="v${i}" value="${esc(n.value)}" maxlength="30" placeholder="Örn. 1.700"></label><label class="field"><span>Açıklama</span><input type="text" name="l${i}" value="${esc(n.label)}" maxlength="60"></label></div>
+     <div class="row2"><label class="field"><span class="hint">İngilizce rakam</span><input type="text" name="ve${i}" value="${esc(n.value_en || '')}" maxlength="30" placeholder="Boşsa aynısı (örn. 1,700)"></label><label class="field"><span class="hint">İngilizce açıklama</span><input type="text" name="le${i}" value="${esc(n.label_en || '')}" maxlength="60"></label></div></div>`).join('')}
     <div class="actions"><button class="btn" type="submit">Kaydet ve yayınla</button>${d.meta ? `<span class="hint">Son güncelleme: ${d8(d.meta.at)} · ${esc(d.meta.by)}</span>` : ''}</div>
    </form>
    <div class="card"><h2>Etkinliklerden hesaplananlar (${esc(d.auto.year)})</h2><p class="hint" style="margin:0">Yayınlanan etkinliklerin toplamı. İsterseniz soldaki rakamlara aktarın.</p>
@@ -496,7 +523,7 @@ async function viewNumbers() {
   const f = $('#nf');
   f.onsubmit = (e) => { e.preventDefault(); busy($('button', f), async () => {
     const x = formData(f);
-    const numbers = rows.map((_, i) => ({ value: x['v' + i], label: x['l' + i] })).filter((n) => n.value || n.label);
+    const numbers = rows.map((_, i) => ({ value: x['v' + i], label: x['l' + i], value_en: x['ve' + i], label_en: x['le' + i] })).filter((n) => n.value || n.label);
     await api('/numbers', { method: 'PUT', body: { numbers } }); toast('Rakamlar yayında.'); viewNumbers();
   }); };
 }
@@ -508,7 +535,7 @@ async function viewForms(selId) {
   S.counts.newForms = forms.filter((x) => x.status === 'Yeni').length;
   const list = forms.filter((x) => x.kind === formKind);
   const sel = forms.find((x) => String(x.id) === String(selId)) || null;
-  const label = { ad: 'AD SOYAD', kurum: 'KURUM', gorev: 'GÖREV', eposta: 'E-POSTA', telefon: 'TELEFON', durum: 'DURUM', alan: 'ALAN', mesaj: 'MESAJ' };
+  const label = { ad: 'AD SOYAD', kurum: 'KURUM', gorev: 'GÖREV', eposta: 'E-POSTA', telefon: 'TELEFON', durum: 'DURUM', alan: 'ALAN', mesaj: 'MESAJ', dil: 'GELDİĞİ SAYFA' };
   const detail = sel ? `<form class="card" id="ff" style="position:sticky;top:20px"><div class="head"><h2>${sel.kind === 'kurum' ? 'Kurumsal talep' : 'Gönüllü başvurusu'}</h2><span class="hint">${d8(sel.created_at)}</span></div>
     ${Object.entries(label).filter(([k]) => sel.data[k]).map(([k, l]) => `<div class="field"><span class="hint" style="font-weight:700">${l}</span><span style="white-space:pre-wrap">${esc(sel.data[k])}</span></div>`).join('')}
     <label class="field"><span>Durum</span><select name="status">${statuses.map((s) => `<option ${s === sel.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>

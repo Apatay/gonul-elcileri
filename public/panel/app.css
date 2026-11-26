@@ -138,3 +138,10 @@ tr.sel td{background:var(--soft)}
  .stack td{border:0;padding:3px 4px}
 }
 @media (prefers-reduced-motion: reduce){*{transition:none!important}}
+
+details.en{gap:0}
+details.en summary{cursor:pointer;list-style:none;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;min-height:28px}
+details.en summary::before{content:'+';font-weight:800;color:var(--p);width:14px}
+details.en[open] summary::before{content:'–'}
+details.en .enin{display:flex;flex-direction:column;gap:14px;margin-top:16px}
+.numrow{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--ln)}

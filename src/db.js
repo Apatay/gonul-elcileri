@@ -17,11 +17,11 @@ const SCHEMA = [
 ];
 
 export const DEFAULT_NUMBERS = [
-  { value: '14 yıl', label: 'kesintisiz saha deneyimi' },
-  { value: '1.700', label: 'aktif gönüllü' },
-  { value: '13', label: 'sosyal sorumluluk projesi' },
-  { value: '', label: 'çocuğa ulaşıldı' },
-  { value: '', label: 'ile yardım ulaştırıldı' },
+  { value: '14 yıl', label: 'kesintisiz saha deneyimi', value_en: '14 years', label_en: 'of continuous fieldwork' },
+  { value: '1.700', label: 'aktif gönüllü', value_en: '1,700', label_en: 'active volunteers' },
+  { value: '13', label: 'sosyal sorumluluk projesi', value_en: '', label_en: 'social responsibility projects' },
+  { value: '', label: 'çocuğa ulaşıldı', value_en: '', label_en: 'children reached' },
+  { value: '', label: 'ile yardım ulaştırıldı', value_en: '', label_en: 'provinces reached with aid' },
 ];
 
 const SEED_PARTNERS = ['Kocaeli Üniversitesi', 'Kocaeli Büyükşehir Belediyesi', 'Türk Kızılay', 'Gençlik ve Spor Bakanlığı', 'Ulusal Gönüllülük Komitesi'];
@@ -30,7 +30,38 @@ let done = false;
 export async function ensureDb(env) {
   if (done) return;
   await init(env);
+  await migrate(env);
   done = true;
+}
+
+// Sürüm 2: İngilizce alanlar
+async function migrate(env) {
+  const db = env.DB;
+  const v = await db.prepare(`SELECT value FROM settings WHERE key='schema'`).first();
+  if (v && +JSON.parse(v.value) >= 2) return;
+  for (const sql of [`ALTER TABLE events ADD COLUMN en TEXT NOT NULL DEFAULT '{}'`, `ALTER TABLE partners ADD COLUMN note_en TEXT`, `ALTER TABLE partners ADD COLUMN name_en TEXT`]) {
+    try { await db.prepare(sql).run(); } catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
+  }
+  const stmts = [];
+  const { results } = await db.prepare(`SELECT slug, data FROM projects`).all();
+  for (const r of results) {
+    const seed = seedProjects.find((p) => p.slug === r.slug);
+    let d = {};
+    try { d = JSON.parse(r.data); } catch {}
+    if (seed?.en && !d.en) { d.en = seed.en; stmts.push(db.prepare(`UPDATE projects SET data=? WHERE slug=?`).bind(JSON.stringify(d), r.slug)); }
+  }
+  const nums = await getSetting(env, 'numbers', null);
+  if (Array.isArray(nums)) {
+    const merged = nums.map((n) => {
+      const def = DEFAULT_NUMBERS.find((x) => x.label === n.label);
+      return { ...n, value_en: n.value_en ?? (def ? (n.value === def.value ? def.value_en || n.value : n.value) : ''), label_en: n.label_en ?? def?.label_en ?? '' };
+    });
+    stmts.push(db.prepare(`UPDATE settings SET value=? WHERE key='numbers'`).bind(JSON.stringify(merged)));
+  }
+  const ptr = { 'Kocaeli Üniversitesi': 'Kocaeli University', 'Kocaeli Büyükşehir Belediyesi': 'Kocaeli Metropolitan Municipality', 'Türk Kızılay': 'Turkish Red Crescent', 'Gençlik ve Spor Bakanlığı': 'Ministry of Youth and Sports', 'Ulusal Gönüllülük Komitesi': 'National Volunteering Committee' };
+  for (const [tr, en] of Object.entries(ptr)) stmts.push(db.prepare(`UPDATE partners SET name_en=COALESCE(name_en, ?) WHERE name=?`).bind(en, tr));
+  stmts.push(db.prepare(`INSERT INTO settings(key,value) VALUES('schema','2') ON CONFLICT(key) DO UPDATE SET value='2'`));
+  await db.batch(stmts);
 }
 
 async function init(env) {
@@ -77,7 +108,8 @@ export async function listProjects(env, onlyVisible) {
 }
 
 export function rowToEvent(r) {
-  let photos = [];
+  let photos = [], en = {};
   try { photos = JSON.parse(r.photos || '[]'); } catch {}
-  return { ...r, photos, consent: !!r.consent };
+  try { en = JSON.parse(r.en || '{}') || {}; } catch {}
+  return { ...r, photos, en, consent: !!r.consent };
 }

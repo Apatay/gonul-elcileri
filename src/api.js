@@ -88,7 +88,7 @@ export async function handleApi(req, env, url) {
   if (path === '/api/numbers' && method === 'PUT') {
     need(user, 'numbers');
     const b = await body(req);
-    const list = (Array.isArray(b.numbers) ? b.numbers : []).slice(0, 6).map((x) => ({ value: str(x.value, 30), label: str(x.label, 60) }));
+    const list = (Array.isArray(b.numbers) ? b.numbers : []).slice(0, 6).map((x) => ({ value: str(x.value, 30), label: str(x.label, 60), value_en: str(x.value_en, 30), label_en: str(x.label_en, 60) }));
     await setSetting(env, 'numbers', list);
     await setSetting(env, 'numbers_meta', { at: now(), by: user.name });
     return numbers(env);
@@ -287,16 +287,18 @@ async function saveEvent(req, env, user, id) {
     int(b.volunteers), int(b.beneficiaries), str(b.beneficiary_label, 40), num(b.hours), JSON.stringify(photos), status, b.consent ? 1 : 0, now(),
   ];
   const publishedAt = status === 'published' ? existing?.published_at || now() : null;
+  const be = b.en || {};
+  const en = JSON.stringify({ title: str(be.title, 140), summary: str(be.summary, 1200), body: str(be.body, 8000), beneficiary_label: str(be.beneficiary_label, 40) });
   if (id) {
     await env.DB.prepare(
-      `UPDATE events SET title=?,project=?,date=?,place=?,summary=?,body=?,hook=?,volunteers=?,beneficiaries=?,beneficiary_label=?,hours=?,photos=?,status=?,consent=?,updated_at=?,published_at=? WHERE id=?`
-    ).bind(...vals, publishedAt, id).run();
+      `UPDATE events SET title=?,project=?,date=?,place=?,summary=?,body=?,hook=?,volunteers=?,beneficiaries=?,beneficiary_label=?,hours=?,photos=?,status=?,consent=?,updated_at=?,published_at=?,en=? WHERE id=?`
+    ).bind(...vals, publishedAt, en, id).run();
     const removed = oldPhotos.filter((p) => !photos.includes(p));
     if (removed.length) await env.DB.batch(removed.map((p) => env.DB.prepare(`DELETE FROM media WHERE id=?`).bind(p)));
   } else {
     const r = await env.DB.prepare(
-      `INSERT INTO events(title,project,date,place,summary,body,hook,volunteers,beneficiaries,beneficiary_label,hours,photos,status,consent,updated_at,published_at,author,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-    ).bind(...vals, publishedAt, user.id, now()).run();
+      `INSERT INTO events(title,project,date,place,summary,body,hook,volunteers,beneficiaries,beneficiary_label,hours,photos,status,consent,updated_at,published_at,author,created_at,en) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(...vals, publishedAt, user.id, now(), en).run();
     id = r.meta.last_row_id;
   }
   const ev = await env.DB.prepare(`SELECT * FROM events WHERE id=?`).bind(id).first();
@@ -336,7 +338,12 @@ async function saveProject(req, env, user, slug) {
   data.cover = safeUrl(b.cover);
   data.icon = prev.icon || '';
   data.color = prev.color || '';
-  data.stats = (Array.isArray(b.stats) ? b.stats : []).slice(0, 4).map((x) => ({ value: str(x.value, 20), label: str(x.label, 50) })).filter((x) => x.value || x.label);
+  const rawStats = (Array.isArray(b.stats) ? b.stats : []).slice(0, 4).map((x) => ({ value: str(x.value, 20), label: str(x.label, 50), label_en: str(x.label_en, 50) })).filter((x) => x.value || x.label);
+  data.stats = rawStats.map(({ value, label }) => ({ value, label }));
+  const be = b.en || {};
+  data.en = {};
+  for (const k of ['name', 'summary', 'card_stat', 'sdg', 'status_line', 'lead', 'problem', 'actions', 'goal', 'support_text', 'quote']) data.en[k] = str(be[k], PROJECT_FIELDS[k] || 120);
+  data.en.stat_labels = rawStats.map((x) => x.label_en);
   if (!data.name) throw new HttpError(400, 'Proje adını yazın.');
   const sort = int(b.sort) ?? prev.sort ?? 99;
   const visible = b.visible === false ? 0 : 1;
@@ -360,9 +367,9 @@ async function savePartner(req, env, user, id) {
   const name = str(b.name, 120);
   if (!name) throw new HttpError(400, 'Kurum adını yazın.');
   const tier = ['main', 'project', 'partner'].includes(b.tier) ? b.tier : 'partner';
-  const vals = [name, tier, str(b.note, 120), safeUrl(b.logo), safeLink(b.url), int(b.sort) ?? 0, b.visible === false ? 0 : 1];
-  if (id) await env.DB.prepare(`UPDATE partners SET name=?,tier=?,note=?,logo=?,url=?,sort=?,visible=? WHERE id=?`).bind(...vals, id).run();
-  else await env.DB.prepare(`INSERT INTO partners(name,tier,note,logo,url,sort,visible) VALUES(?,?,?,?,?,?,?)`).bind(...vals).run();
+  const vals = [name, tier, str(b.note, 120), safeUrl(b.logo), safeLink(b.url), int(b.sort) ?? 0, b.visible === false ? 0 : 1, str(b.name_en, 120) || null, str(b.note_en, 120) || null];
+  if (id) await env.DB.prepare(`UPDATE partners SET name=?,tier=?,note=?,logo=?,url=?,sort=?,visible=?,name_en=?,note_en=? WHERE id=?`).bind(...vals, id).run();
+  else await env.DB.prepare(`INSERT INTO partners(name,tier,note,logo,url,sort,visible,name_en,note_en) VALUES(?,?,?,?,?,?,?,?,?)`).bind(...vals).run();
   return json({ ok: true });
 }
 
@@ -421,15 +428,33 @@ async function updateUser(req, env, user, id) {
   return json({ ok: true });
 }
 
+const FORM_MSG = {
+  tr: {
+    bad: 'Form okunamadı.', name: 'Lütfen adınızı yazın.', email: 'Lütfen geçerli bir e-posta yazın.', company: 'Lütfen kurum adını yazın.',
+    kvkk: 'Devam etmek için aydınlatma metnini onaylayın.', thanks: 'Teşekkürler!',
+    okKurum: 'Teşekkürler! Talebiniz bize ulaştı; en kısa sürede sizinle iletişime geçeceğiz.', okGonullu: 'Teşekkürler! Başvurun bize ulaştı; ekibimiz seninle iletişime geçecek.',
+    limit: 'Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.',
+  },
+  en: {
+    bad: 'The form could not be read.', name: 'Please enter your name.', email: 'Please enter a valid email address.', company: 'Please enter your company name.',
+    kvkk: 'Please accept the privacy notice to continue.', thanks: 'Thank you!',
+    okKurum: 'Thank you! We have received your request and will get back to you soon.', okGonullu: 'Thank you! We have received your application and our team will be in touch.',
+    limit: 'Too many attempts. Please try again a little later.',
+  },
+};
+
 async function publicForm(req, env, kind, ip) {
   const wantsJson = req.headers.get('x-site') === '1';
-  const back = kind === 'gonullu' ? '/gonullu-ol' : '/kurumlar';
+  let fd;
+  try { fd = await req.formData(); } catch { fd = null; }
+  const lang = fd && fd.get('lang') === 'en' ? 'en' : 'tr';
+  const M = FORM_MSG[lang];
+  const back = lang === 'en' ? (kind === 'gonullu' ? '/en/volunteer' : '/en/corporate') : kind === 'gonullu' ? '/gonullu-ol' : '/kurumlar';
   const reply = (ok, message, status = 200) =>
     wantsJson ? json({ ok, message }, status) : Response.redirect(new URL(`${back}?${ok ? 'gonderildi=1' : 'hata=1'}#form`, req.url).toString(), 303);
-  let fd;
-  try { fd = await req.formData(); } catch { return reply(false, 'Form okunamadı.', 400); }
-  if (str(fd.get('website'))) return reply(true, 'Teşekkürler!');
-  try { await rateLimit(env, 'form:' + ip, 6, 60 * 60e3); } catch (e) { return reply(false, e.message, 429); }
+  if (!fd) return reply(false, M.bad, 400);
+  if (str(fd.get('website'))) return reply(true, M.thanks);
+  try { await rateLimit(env, 'form:' + ip, 6, 60 * 60e3); } catch { return reply(false, M.limit, 429); }
   const data = {};
   for (const k of ['ad', 'eposta', 'telefon', 'durum', 'kurum', 'gorev', 'mesaj']) {
     const v = str(fd.get(k), k === 'mesaj' ? 3000 : 160);
@@ -437,11 +462,12 @@ async function publicForm(req, env, kind, ip) {
   }
   const alan = fd.getAll('alan').map((v) => str(v, 60)).filter((v) => v && v !== 'Seçiniz');
   if (alan.length) data.alan = alan.join(', ');
-  if (!data.ad) return reply(false, 'Lütfen adınızı yazın.', 400);
-  if (!data.eposta || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.eposta)) return reply(false, 'Lütfen geçerli bir e-posta yazın.', 400);
-  if (kind === 'kurum' && !data.kurum) return reply(false, 'Lütfen kurum adını yazın.', 400);
-  if (!fd.get('kvkk')) return reply(false, 'Devam etmek için aydınlatma metnini onaylayın.', 400);
+  if (lang === 'en') data.dil = 'İngilizce site';
+  if (!data.ad) return reply(false, M.name, 400);
+  if (!data.eposta || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.eposta)) return reply(false, M.email, 400);
+  if (kind === 'kurum' && !data.kurum) return reply(false, M.company, 400);
+  if (!fd.get('kvkk')) return reply(false, M.kvkk, 400);
   await env.DB.prepare(`INSERT INTO forms(kind,data,status,created_at) VALUES(?,?,?,?)`).bind(kind, JSON.stringify(data), 'Yeni', now()).run();
   await recordAttempt(env, 'form:' + ip);
-  return reply(true, kind === 'kurum' ? 'Teşekkürler! Talebiniz bize ulaştı; en kısa sürede sizinle iletişime geçeceğiz.' : 'Teşekkürler! Başvurun bize ulaştı; ekibimiz seninle iletişime geçecek.');
+  return reply(true, kind === 'kurum' ? M.okKurum : M.okGonullu);
 }
