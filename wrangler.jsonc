@@ -11,7 +11,7 @@
     "not_found_handling": "none"
   },
   "d1_databases": [
-    { "binding": "DB", "database_name": "gonul-db", "database_id": "00000000-0000-0000-0000-000000000000" }
+    { "binding": "DB", "database_name": "gonul-db", "database_id": "3cf96fdc-ec84-46a1-a1bc-f81aff56e4d4" }
   ],
   "vars": {
     // İlk yönetici hesabını açarken sorulan tek kullanımlık kod. Kurulumdan sonra işe yaramaz.
