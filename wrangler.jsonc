@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gonul-elcileri",
+  "main": "src/index.js",
+  "compatibility_date": "2025-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "gonul-db", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "vars": {
+    // İlk yönetici hesabını açarken sorulan tek kullanımlık kod. Kurulumdan sonra işe yaramaz.
+    "SETUP_CODE": "5B89-499C-1EF6"
+  },
+  "observability": { "enabled": true }
+}
