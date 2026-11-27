@@ -95,12 +95,16 @@ export function need(user, perm) {
 }
 
 // Basit deneme sınırı: pencere içindeki deneme sayısı limiti aşarsa 429
+// Anahtarlar (IP, giriş adı) veritabanına özetlenerek yazılır
+const hk = async (key) => 'h:' + (await sha256('ge-rl:' + key)).slice(0, 32);
 export async function rateLimit(env, key, limit, windowMs) {
+  key = await hk(key);
   const since = Date.now() - windowMs;
   const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM attempts WHERE key=? AND ts>?`).bind(key, since).first();
   if ((r?.n || 0) >= limit) throw new HttpError(429, 'Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.');
 }
-export function recordAttempt(env, key) {
+export async function recordAttempt(env, key) {
+  key = await hk(key);
   return env.DB.batch([
     env.DB.prepare(`INSERT INTO attempts(key,ts) VALUES(?,?)`).bind(key, Date.now()),
     env.DB.prepare(`DELETE FROM attempts WHERE ts<?`).bind(Date.now() - 864e5),

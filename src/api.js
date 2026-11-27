@@ -5,6 +5,7 @@ import {
 } from './auth.js';
 import { getSetting, setSetting, listProjects, rowToProject, rowToEvent, DEFAULT_NUMBERS } from './db.js';
 import { DEFAULT_SHOP, SHOP_ICONS, SHOP_STATUS } from './shop-data.js';
+import { DEFAULT_KVKK } from './kvkk.js';
 import { normalizeTheme, PRESETS, DEFAULT_THEME, contrast } from './theme.js';
 
 const MAX_MEDIA = 1_800_000;
@@ -84,6 +85,19 @@ export async function handleApi(req, env, url) {
     return json({ ok: true });
   }
 
+  // KVKK aydınlatma metni
+  if (path === '/api/kvkk' && method === 'GET') {
+    need(user, 'appearance');
+    return json({ kvkk: await getSetting(env, 'kvkk', null), defaults: DEFAULT_KVKK });
+  }
+  if (path === '/api/kvkk' && method === 'PUT') {
+    need(user, 'appearance');
+    const b = await body(req);
+    const k = { tr: str(b.tr, 20000) || DEFAULT_KVKK.tr, en: str(b.en, 20000) || DEFAULT_KVKK.en, updated: { at: now(), by: user.name } };
+    await setSetting(env, 'kvkk', k);
+    return json({ ok: true, kvkk: k });
+  }
+
   // Destek Ol (ürünler)
   if (path === '/api/shop' && method === 'GET') {
     need(user, 'projects');
@@ -126,6 +140,8 @@ export async function handleApi(req, env, url) {
   // Formlar
   if (path === '/api/forms' && method === 'GET') {
     need(user, 'forms');
+    // Saklama süresi: 1 yılı geçen form kayıtları silinir (aydınlatma metniyle uyumlu)
+    await env.DB.prepare(`DELETE FROM forms WHERE created_at < ?`).bind(new Date(Date.now() - 365 * 864e5).toISOString()).run();
     const { results } = await env.DB.prepare(`SELECT * FROM forms ORDER BY id DESC LIMIT 500`).all();
     return json({ forms: results.map((r) => ({ ...r, data: JSON.parse(r.data) })), statuses: FORM_STATUSES });
   }
@@ -216,10 +232,8 @@ async function login(req, env, ip) {
   const u = await env.DB.prepare(`SELECT * FROM users WHERE login=? AND active=1`).bind(loginName).first();
   const ok = u ? await verifyPassword(String(b.password || ''), u) : (await hashPassword('x'), false);
   if (!ok) {
-    await env.DB.batch([
-      env.DB.prepare(`INSERT INTO attempts(key,ts) VALUES(?,?)`).bind('login-ip:' + ip, Date.now()),
-      env.DB.prepare(`INSERT INTO attempts(key,ts) VALUES(?,?)`).bind('login:' + loginName, Date.now()),
-    ]);
+    await recordAttempt(env, 'login-ip:' + ip);
+    await recordAttempt(env, 'login:' + loginName);
     throw new HttpError(401, 'Kullanıcı adı ya da şifre hatalı.');
   }
   const cookie = await createSession(env, u.id);
@@ -474,14 +488,14 @@ async function updateUser(req, env, user, id) {
 const FORM_MSG = {
   tr: {
     bad: 'Form okunamadı.', name: 'Lütfen adınızı yazın.', email: 'Lütfen geçerli bir e-posta yazın.', company: 'Lütfen kurum adını yazın.',
-    kvkk: 'Devam etmek için aydınlatma metnini onaylayın.', thanks: 'Teşekkürler!',
+    kvkk: 'Devam etmek için aydınlatma metnini okuduğunuzu işaretleyin.', thanks: 'Teşekkürler!',
     okKurum: 'Teşekkürler! Talebiniz bize ulaştı; en kısa sürede sizinle iletişime geçeceğiz.', okGonullu: 'Teşekkürler! Başvurun bize ulaştı; ekibimiz seninle iletişime geçecek.',
     okUrun: 'Teşekkürler! Ön talebin bize ulaştı; satış başladığında seninle iletişime geçeceğiz.',
     limit: 'Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.',
   },
   en: {
     bad: 'The form could not be read.', name: 'Please enter your name.', email: 'Please enter a valid email address.', company: 'Please enter your company name.',
-    kvkk: 'Please accept the privacy notice to continue.', thanks: 'Thank you!',
+    kvkk: 'Please confirm that you have read the privacy notice to continue.', thanks: 'Thank you!',
     okKurum: 'Thank you! We have received your request and will get back to you soon.', okGonullu: 'Thank you! We have received your application and our team will be in touch.',
     okUrun: 'Thank you! We have received your pre-order request and will contact you when sales begin.',
     limit: 'Too many attempts. Please try again a little later.',
@@ -501,13 +515,18 @@ async function publicForm(req, env, kind, ip) {
   if (!fd) return reply(false, M.bad, 400);
   if (str(fd.get('website'))) return reply(true, M.thanks);
   try { await rateLimit(env, 'form:' + ip, 6, 60 * 60e3); } catch { return reply(false, M.limit, 429); }
+  // Ölçülülük: her formda yalnızca gereken alanlar saklanır; fazladan gönderilen alanlar atılır
+  const FIELDS = { gonullu: ['ad', 'eposta'], kurum: ['ad', 'eposta', 'kurum'], urun: ['ad', 'eposta', 'urun', 'adet'] };
   const data = {};
-  for (const k of ['ad', 'eposta', 'telefon', 'durum', 'kurum', 'gorev', 'urun', 'adet', 'mesaj']) {
-    const v = str(fd.get(k), k === 'mesaj' ? 3000 : 160);
+  for (const k of FIELDS[kind]) {
+    const v = str(fd.get(k), 160);
     if (v && v !== 'Seçiniz') data[k] = v;
   }
-  const alan = fd.getAll('alan').map((v) => str(v, 60)).filter((v) => v && v !== 'Seçiniz');
-  if (alan.length) data.alan = alan.join(', ');
+  if (data.adet) data.adet = String(Math.min(99, Math.max(1, parseInt(data.adet, 10) || 1)));
+  if (kind !== 'urun') {
+    const alan = fd.getAll('alan').map((v) => str(v, 60)).filter((v) => v && v !== 'Seçiniz');
+    if (alan.length) data.alan = alan.join(', ');
+  }
   if (lang === 'en') data.dil = 'İngilizce site';
   if (!data.ad) return reply(false, M.name, 400);
   if (!data.eposta || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.eposta)) return reply(false, M.email, 400);

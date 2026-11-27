@@ -65,6 +65,7 @@ const I = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>',
   bag: '<path d="M5 8h14l-1 13H6Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
   img: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
 };
@@ -192,6 +193,7 @@ const MENU = [
   ['formlar', 'Gelen formlar', 'inbox', 'forms'],
   ['kullanicilar', 'Kullanıcılar', 'users', 'users'],
   ['gorunum', 'Görünüm', 'palette', 'appearance'],
+  ['kvkk', 'KVKK metni', 'shield', 'appearance'],
 ];
 function shell(active, title, sub, content, extra = '') {
   const items = MENU.filter(([, , , p]) => !p || can(p)).map(([h, t, k]) => {
@@ -229,6 +231,7 @@ async function route() {
     if (a === 'formlar' && can('forms')) return await viewForms(b);
     if (a === 'kullanicilar' && can('users')) return await viewUsers(b);
     if (a === 'gorunum' && can('appearance')) return await viewTheme();
+    if (a === 'kvkk' && can('appearance')) return await viewKvkk();
     if (a === 'hesabim') return viewAccount();
     shell('', 'Bu sayfaya erişiminiz yok', '', `<div class="card"><p style="margin:0">Bu bölüm için yetkiniz bulunmuyor. Gerekirse yöneticinizden yetki isteyin.</p><a class="btn" href="#" style="align-self:flex-start">Ana panele dön</a></div>`);
   } catch (e) { toast(e.message, true); }
@@ -590,6 +593,24 @@ async function viewShop(editId) {
   }); };
 }
 
+// ---------- kvkk metni ----------
+async function viewKvkk() {
+  const { kvkk, defaults } = await api('/kvkk');
+  const k = kvkk || defaults;
+  shell('kvkk', 'KVKK aydınlatma metni', 'Formların altındaki “Aydınlatma Metni” bağlantısı ve altbilgideki “KVKK” bu metni açar.', `
+   <form class="card" id="kf" novalidate>
+    <p class="hint" style="margin:0">Biçim: <b># </b> sayfa başlığı, <b>## </b> ara başlık, <b>- </b> madde, boş satır yeni paragraf. Metni hukuk ekibinize kontrol ettirin; <b>[e-posta adresi]</b> yerine derneğin e-postasını yazın.</p>
+    <label class="field"><span>Türkçe metin</span><textarea name="tr" rows="22" style="font-family:ui-monospace,monospace;font-size:13px">${esc(k.tr)}</textarea></label>
+    <label class="field"><span>İngilizce metin</span><textarea name="en" rows="14" style="font-family:ui-monospace,monospace;font-size:13px">${esc(k.en)}</textarea></label>
+    <div class="actions"><button class="btn" type="submit">Kaydet</button><a class="btn line" href="/kvkk" target="_blank" rel="noopener">${ic('eye', 16)} Sitede gör</a><button class="btn ghost" type="button" id="kreset">Varsayılan metne dön</button>${kvkk?.updated ? `<span class="hint">Son güncelleme: ${d8(kvkk.updated.at)} · ${esc(kvkk.updated.by)}</span>` : '<span class="hint">Şu an varsayılan metin gösteriliyor.</span>'}</div>
+   </form>`);
+  const f = $('#kf');
+  $('#kreset').onclick = () => { if (confirm('Kutulardaki metin varsayılan metinle değiştirilsin mi? (Kaydet’e basana kadar sitede değişmez.)')) { f.tr.value = defaults.tr; f.en.value = defaults.en; } };
+  f.onsubmit = (e) => { e.preventDefault(); busy($('button[type=submit]', f), async () => {
+    await api('/kvkk', { method: 'PUT', body: { tr: f.tr.value, en: f.en.value } }); toast('Kaydedildi.'); viewKvkk();
+  }); };
+}
+
 // ---------- rakamlar ----------
 async function viewNumbers() {
   const d = await api('/numbers');
@@ -629,7 +650,7 @@ async function viewForms(selId) {
     <p class="hint" style="margin:0">Yanıtlamak için e-posta adresini kopyalayıp kendi e-postanızdan yazın.</p></form>`
     : `<div class="card"><p class="hint" style="margin:0">Ayrıntısını görmek için listeden bir satır seçin.</p></div>`;
   const cols = formKind === 'kurum' ? [['ad', 'AD SOYAD'], ['kurum', 'KURUM'], ['alan', 'ALAN']] : formKind === 'urun' ? [['ad', 'AD SOYAD'], ['urun', 'ÜRÜN'], ['adet', 'ADET']] : [['ad', 'AD SOYAD'], ['durum', 'DURUMU'], ['alan', 'İLGİ ALANI']];
-  shell('formlar', 'Gelen formlar', 'Siteden gelen talepler; durumlarını buradan takip edin.', `<div class="cols">
+  shell('formlar', 'Gelen formlar', 'Siteden gelen talepler; durumlarını buradan takip edin. 1 yılı geçen kayıtlar KVKK gereği kendiliğinden silinir.', `<div class="cols">
    <div class="card"><div class="tabs" role="group" aria-label="Form türü"><button type="button" data-k="kurum">Kurumsal görüşme (${forms.filter((x) => x.kind === 'kurum').length})</button><button type="button" data-k="gonullu">Gönüllü başvurusu (${forms.filter((x) => x.kind === 'gonullu').length})</button><button type="button" data-k="urun">Ürün ön talebi (${forms.filter((x) => x.kind === 'urun').length})</button></div>
    ${list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>TARİH</th>${cols.map(([, l]) => `<th>${l}</th>`).join('')}<th>DURUM</th></tr></thead><tbody>
     ${list.map((x) => `<tr class="click ${sel && sel.id === x.id ? 'sel' : ''}" data-id="${x.id}" tabindex="0"><td>${d8(x.created_at)}</td>${cols.map(([k]) => `<td>${esc(x.data[k] || '–')}</td>`).join('')}<td><span class="badge ${x.status === 'Yeni' ? 'b-pend' : 'b-draft'}">${esc(x.status)}</span></td></tr>`).join('')}

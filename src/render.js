@@ -10,6 +10,7 @@ import { getSetting, listProjects, rowToProject, rowToEvent, DEFAULT_NUMBERS } f
 import { themeVars, DEFAULT_THEME } from './theme.js';
 import { currentUser } from './auth.js';
 import { DEFAULT_SHOP, SHOP_ICONS, SHOP_STATUS } from './shop-data.js';
+import { DEFAULT_KVKK, kvkkHtml } from './kvkk.js';
 
 const H = "font-family: 'Plus Jakarta Sans', Inter, sans-serif";
 
@@ -32,7 +33,7 @@ const T = {
     shopProducts: 'Ürünlerimiz', shopProductsSub: 'Ürünlerimiz hazırlık aşamasında. Fiyatlar satış başladığında açıklanacak.', priceSoon: 'Fiyat yakında', request: 'Ön talep bırak',
     formTitle: 'Ön talep bırak', formSub: 'Satış başladığında ilk sen haberdar ol. Ödeme alınmaz; bu yalnızca bir ilgi bildirimidir.',
     fName: 'Ad soyad', fEmail: 'E-posta', fPhone: 'Telefon', fProduct: 'İlgilendiğin ürün', fAny: 'Birden fazla / henüz karar vermedim', fQty: 'Adet', fMsg: 'Notun', fMsgPh: 'Beden, renk ya da başka bir isteğin varsa yaz.',
-    fKvkk: 'Kişisel verilerimin KVKK aydınlatma metni kapsamında işlenmesini kabul ediyorum.', fSend: 'Ön talebimi gönder', fHoney: 'Bu alanı boş bırakın',
+    fKvkk: ['', 'Kişisel Verilerin Korunması Aydınlatma Metni', '’ni okudum.'], kvkkTitle: 'KVKK Aydınlatma Metni – Gönül Elçileri', fSend: 'Ön talebimi gönder', fHoney: 'Bu alanı boş bırakın',
     preview: 'Önizleme: Bu sayfa şu anda gizli. Yalnızca panele giriş yapmış kişiler görebilir; menüde görünmez. Yayınlamak için panelde “Destek Ol” bölümünü kullanın.',
     nf: 'Sayfa bulunamadı', nfSub: 'Aradığınız sayfa taşınmış ya da kaldırılmış olabilir.', backHome: 'Ana sayfaya dön', nfTitle: 'Bulunamadı – Gönül Elçileri',
     months: ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'], locale: 'tr-TR',
@@ -54,7 +55,7 @@ const T = {
     shopProducts: 'Our products', shopProductsSub: 'Our products are still being prepared. Prices will be announced when sales begin.', priceSoon: 'Price coming soon', request: 'Leave a request',
     formTitle: 'Leave a pre-order request', formSub: 'Be the first to know when sales begin. No payment is taken; this is only a notice of interest.',
     fName: 'Full name', fEmail: 'Email', fPhone: 'Phone', fProduct: 'Product you are interested in', fAny: 'More than one / not sure yet', fQty: 'Quantity', fMsg: 'Your note', fMsgPh: 'Let us know your size, colour or any other request.',
-    fKvkk: 'I agree to the processing of my personal data under the KVKK privacy notice.', fSend: 'Send my request', fHoney: 'Leave this field empty',
+    fKvkk: ['I have read the ', 'Privacy Notice', '.'], kvkkTitle: 'Privacy Notice – Gönül Elçileri', fSend: 'Send my request', fHoney: 'Leave this field empty',
     preview: 'Preview: this page is currently hidden. Only people signed in to the panel can see it, and it is not in the menu. Publish it from the “Destek Ol” section of the panel.',
     nf: 'Page not found', nfSub: 'The page you are looking for may have moved or been removed.', backHome: 'Back to home', nfTitle: 'Not found – Gönül Elçileri',
     months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], locale: 'en-GB',
@@ -75,11 +76,11 @@ function sdgText(p, long) {
   return long && SDG_EN[n - 1] ? `SDG ${n} – ${SDG_EN[n - 1]}` : `SDG ${n}`;
 }
 const P = {
-  tr: { shop: '/destek', home: '/', projects: '/projeler', events: '/etkinlikler', corp: '/kurumlar', vol: '/gonullu-ol', project: (s) => `/proje/${s}`, event: (i) => `/etkinlik/${i}` },
-  en: { shop: '/en/support', home: '/en', projects: '/en/projects', events: '/en/events', corp: '/en/corporate', vol: '/en/volunteer', project: (s) => `/en/project/${s}`, event: (i) => `/en/event/${i}` },
+  tr: { kvkk: '/kvkk', shop: '/destek', home: '/', projects: '/projeler', events: '/etkinlikler', corp: '/kurumlar', vol: '/gonullu-ol', project: (s) => `/proje/${s}`, event: (i) => `/etkinlik/${i}` },
+  en: { kvkk: '/en/privacy', shop: '/en/support', home: '/en', projects: '/en/projects', events: '/en/events', corp: '/en/corporate', vol: '/en/volunteer', project: (s) => `/en/project/${s}`, event: (i) => `/en/event/${i}` },
 };
 const u = (k, x) => (typeof P[L][k] === 'function' ? P[L][k](x) : P[L][k]);
-const PAIRS = [['/', '/en'], ['/projeler', '/en/projects'], ['/etkinlikler', '/en/events'], ['/kurumlar', '/en/corporate'], ['/hakkimizda', '/en/about'], ['/gonullu-ol', '/en/volunteer'], ['/destek', '/en/support']];
+const PAIRS = [['/', '/en'], ['/projeler', '/en/projects'], ['/etkinlikler', '/en/events'], ['/kurumlar', '/en/corporate'], ['/hakkimizda', '/en/about'], ['/gonullu-ol', '/en/volunteer'], ['/destek', '/en/support'], ['/kvkk', '/en/privacy']];
 function altPath(path) {
   for (const [tr, en] of PAIRS) { if (path === tr) return en; if (path === en) return tr; }
   let m = path.match(/^\/proje\/(.+)$/); if (m) return `/en/project/${m[1]}`;
@@ -112,6 +113,8 @@ function fill(html, { title, theme, slots = {}, path = '/', shop = null, noindex
   // Destek Ol yayındaysa menüde görünür
   const cur = path === u('shop');
   const shopLink = shop?.published ? `<a href="${u('shop')}" ${cur ? 'aria-current="page" ' : ''}style="color: ${cur ? 'var(--p)' : '#13221C'}; text-decoration: none; font-weight: ${cur ? 700 : 500}">${t('shopNav')}</a>\n` : '';
+  // altbilgideki KVKK yazısı aydınlatma metnine bağlanır
+  html = html.replace('<span>KVKK · ', `<span><a href="${P.tr.kvkk}" style="color: inherit">KVKK</a> · `).replace('<span>Privacy notice (KVKK) · ', `<span><a href="${P.en.kvkk}" style="color: inherit">Privacy notice (KVKK)</a> · `);
   html = html.replace('<!--TITLE-->', esc(title)).replace('<!--THEME-->', head).replace('<!--LANG-->', shopLink + langSwitch(path));
   for (const [k, v] of Object.entries(slots)) {
     if (v === null || v === undefined) continue; // tasarımdaki içerik kalsın
@@ -364,11 +367,9 @@ function shopForm(products) {
   return `<form method="post" action="/api/form/urun" data-form="urun" style="display: flex; flex-wrap: wrap; gap: 18px" aria-label="${t('formTitle')}">
 <div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px"><label for="u-ad" style="${LBL}">${t('fName')}</label><input id="u-ad" name="ad" type="text" autocomplete="name" style="${FIELD}"></div>
 <div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px"><label for="u-eposta" style="${LBL}">${t('fEmail')}</label><input id="u-eposta" name="eposta" type="email" autocomplete="email" style="${FIELD}"></div>
-<div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px"><label for="u-tel" style="${LBL}">${t('fPhone')}</label><input id="u-tel" name="telefon" type="tel" autocomplete="tel" style="${FIELD}"></div>
-<div style="flex: 3 1 360px; display: flex; flex-direction: column; gap: 6px"><label for="u-urun" style="${LBL}">${t('fProduct')}</label><select id="u-urun" name="urun" style="${FIELD}; background: #FFFFFF"><option value="${esc(T.tr.fAny)}">${t('fAny')}</option>${open.map((p) => `<option value="${esc(p.name)}">${esc(prod(p, 'name'))}</option>`).join('')}</select></div>
+<div style="flex: 3 1 300px; display: flex; flex-direction: column; gap: 6px"><label for="u-urun" style="${LBL}">${t('fProduct')}</label><select id="u-urun" name="urun" style="${FIELD}; background: #FFFFFF"><option value="${esc(T.tr.fAny)}">${t('fAny')}</option>${open.map((p) => `<option value="${esc(p.name)}">${esc(prod(p, 'name'))}</option>`).join('')}</select></div>
 <div style="flex: 1 1 120px; display: flex; flex-direction: column; gap: 6px"><label for="u-adet" style="${LBL}">${t('fQty')}</label><input id="u-adet" name="adet" type="number" min="1" max="99" value="1" inputmode="numeric" style="${FIELD}"></div>
-<div style="flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px"><label for="u-not" style="${LBL}">${t('fMsg')}</label><textarea id="u-not" name="mesaj" rows="3" placeholder="${t('fMsgPh')}" style="${FIELD}; resize: vertical"></textarea></div>
-<div style="flex: 1 1 100%"><label for="u-kvkk" style="display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: ${MU}; line-height: 1.5"><input id="u-kvkk" name="kvkk" type="checkbox" style="width: 18px; height: 18px; margin-top: 2px; accent-color: var(--p)"><span>${t('fKvkk')}</span></label></div>
+<div style="flex: 1 1 100%"><label for="u-kvkk" style="display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: ${MU}; line-height: 1.5"><input id="u-kvkk" name="kvkk" type="checkbox" style="width: 18px; height: 18px; margin-top: 2px; accent-color: var(--p)"><span>${t('fKvkk')[0]}<a href="${u('kvkk')}" target="_blank" rel="noopener" style="color: var(--p); font-weight: 600">${t('fKvkk')[1]}</a>${t('fKvkk')[2]}</span></label></div>
 <div style="flex: 1 1 100%"><button type="submit" style="background: var(--a); color: #FFFFFF; border: none; padding: 16px 26px; border-radius: 999px; font-size: 16px; font-weight: 600; cursor: pointer">${t('fSend')}</button></div>
 <input type="hidden" name="lang" value="${L}"><div aria-hidden="true" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden"><label>${t('fHoney')}<input name="website" tabindex="-1" autocomplete="off"></label></div></form>`;
 }
@@ -475,6 +476,15 @@ export async function renderPage(req, env, url) {
     const pr = e.project ? await env.DB.prepare(`SELECT * FROM projects WHERE slug=?`).bind(e.project).first() : null;
     L = lang;
     return page(fill(html, { shop, title: `${etitle(e)} – Gönül Elçileri`, theme, slots: { main: eventDetail(e, pr ? rowToProject(pr) : null) }, path }));
+  }
+  if (path === u('kvkk')) {
+    const k = await getSetting(env, 'kvkk', DEFAULT_KVKK);
+    L = lang;
+    const html = await template(env, req, 'sayfa');
+    L = lang;
+    const body = (k && k[L]) || DEFAULT_KVKK[L];
+    const main = `<section><div style="max-width: 820px; margin: 0 auto; padding: 64px 32px 80px; display: flex; flex-direction: column; gap: 14px">${kvkkHtml(body, MU)}${k?.updated ? `<p style="margin: 24px 0 0; font-size: 14px; color: ${MU}">${L === 'en' ? 'Last updated' : 'Son güncelleme'}: ${esc(k.updated.at.slice(0, 10))}</p>` : ''}</div></section>`;
+    return page(fill(html, { shop, title: t('kvkkTitle'), theme, slots: { main }, path }));
   }
   if (path === u('shop')) {
     // Gizliyken yalnızca panele giriş yapmış kişiler önizleyebilir
