@@ -65,6 +65,7 @@ const I = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  bag: '<path d="M5 8h14l-1 13H6Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
   img: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
 };
 const ic = (k, size = 20, color = 'currentColor') => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
@@ -186,6 +187,7 @@ const MENU = [
   ['etkinlikler', 'Etkinlikler', 'cal', 'content'],
   ['projeler', 'Projeler', 'folder', 'projects'],
   ['ortaklar', 'Sponsor ve ortaklar', 'star', 'projects'],
+  ['destek', 'Destek Ol (ürünler)', 'bag', 'projects'],
   ['rakamlar', 'Rakamlar', 'hash', 'numbers'],
   ['formlar', 'Gelen formlar', 'inbox', 'forms'],
   ['kullanicilar', 'Kullanıcılar', 'users', 'users'],
@@ -222,6 +224,7 @@ async function route() {
     if (a === 'projeler' && can('projects')) return await viewProjects();
     if (a === 'proje' && can('projects')) return await viewProjectEdit(b);
     if (a === 'ortaklar' && can('projects')) return await viewPartners();
+    if (a === 'destek' && can('projects')) return await viewShop(b);
     if (a === 'rakamlar' && can('numbers')) return await viewNumbers();
     if (a === 'formlar' && can('forms')) return await viewForms(b);
     if (a === 'kullanicilar' && can('users')) return await viewUsers(b);
@@ -506,6 +509,87 @@ async function viewPartners(editId) {
   }); };
 }
 
+// ---------- destek ol (ürünler) ----------
+const SHOP_ICONS = {
+  sticker: '<path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/><circle cx="9.5" cy="11" r="1"/><circle cx="14.5" cy="11" r="1"/><path d="M9 15c1.5 1.3 4.5 1.3 6 0"/>',
+  badge: '<circle cx="12" cy="9" r="6"/><path d="m9 14.5-1.5 7L12 19l4.5 2.5-1.5-7"/><path d="M12 6.5c-.8-.9-2.6-.5-2.6.9 0 1.3 2.6 2.8 2.6 2.8s2.6-1.5 2.6-2.8c0-1.4-1.8-1.8-2.6-.9Z"/>',
+  bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/><path d="M12 7v5M9.5 9.5h5"/>',
+  postcard: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 8v8M15 8h4M15 12h4M5 9h4M5 12h3"/>',
+  bag: '<path d="M5 8h14l-1 13H6Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  shirt: '<path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23Z"/>',
+  mug: '<path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2M10 2v2M14 2v2"/>',
+  notebook: '<path d="M2 6h4M2 10h4M2 14h4M2 18h4"/><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M16 2v20"/>',
+  yarn: '<circle cx="12" cy="12" r="9"/><path d="M5 8c4 1 10 1 14 0M4 13c5 1.5 11 1.5 16 0M8 20.2c1.2-5 1-11-1.5-15"/>',
+  plush: '<circle cx="12" cy="13" r="7"/><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="9.5" cy="12" r=".6"/><circle cx="14.5" cy="12" r=".6"/><path d="M10 15.5c1 1 3 1 4 0"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
+};
+const SHOP_ICON_NAMES = { sticker: 'Sticker', badge: 'Rozet', bookmark: 'Ayraç', postcard: 'Kartpostal', bag: 'Çanta', shirt: 'Tişört', mug: 'Kupa', notebook: 'Defter', yarn: 'El emeği', plush: 'Peluş', gift: 'Hediye' };
+const shopIc = (k, size = 28) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="var(--p)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${SHOP_ICONS[k] || SHOP_ICONS.gift}</svg>`;
+async function viewShop(editId) {
+  const { shop, products, statuses } = await api('/shop');
+  const blank = { name: '', category: '', description: '', price: '', status: 'fikir', icon: 'gift', image: '', sort: (products.length + 1) * 10, visible: 1 };
+  const cur = editId === 'yeni' ? blank : products.find((p) => String(p.id) === String(editId)) || null;
+  const en = shop.en || {};
+  const stBadge = (s) => `<span class="badge ${s === 'satista' ? 'b-pub' : s === 'yakinda' ? 'b-pend' : 'b-draft'}">${esc(statuses[s]?.tr || s)}</span>`;
+  const list = `<div class="card"><div class="head"><h2>Ürünler</h2><button class="btn sm" type="button" id="pnew">${ic('plus', 16, '#fff')} Ürün ekle</button></div>
+   <p class="hint" style="margin:0">Fotoğraf eklenmeyen üründe sitede seçtiğiniz ikon görünür. Gizli ürünler sitede görünmez.</p>
+   <div class="scroll"><table class="stack"><tbody>${products.map((p) => `<tr class="click ${cur && cur.id === p.id ? 'sel' : ''}" data-id="${p.id}" tabindex="0">
+    <td style="width:64px">${p.image ? `<img src="${esc(p.image)}" alt="" style="width:52px;height:52px;object-fit:cover;border-radius:10px">` : `<span style="display:flex;width:52px;height:52px;border-radius:10px;background:var(--bg);align-items:center;justify-content:center">${shopIc(p.icon)}</span>`}</td>
+    <td><b>${esc(p.name)}</b><br><small class="hint">${esc([p.category, p.price || 'Fiyat yok'].filter(Boolean).join(' · '))}</small></td>
+    <td>${stBadge(p.status)} ${p.visible ? '' : '<span class="badge b-draft">Gizli</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
+  const form = cur ? `<form class="card" id="prf" novalidate style="position:sticky;top:20px"><h2>${cur.id ? 'Ürünü düzenle' : 'Yeni ürün'}</h2>
+    <label class="field"><span>Ürün adı</span><input type="text" name="name" value="${esc(cur.name)}" maxlength="120" required></label>
+    <div class="row2"><label class="field"><span>Kategori</span><input type="text" name="category" value="${esc(cur.category || '')}" maxlength="60" placeholder="Örn. Kırtasiye"></label>
+    <label class="field"><span>Fiyat <small>(boşsa “Fiyat yakında”)</small></span><input type="text" name="price" value="${esc(cur.price || '')}" maxlength="40" placeholder="Örn. 75 ₺"></label></div>
+    <label class="field"><span>Kısa açıklama</span><textarea name="description" rows="3" maxlength="600">${esc(cur.description || '')}</textarea></label>
+    <div class="row2"><label class="field"><span>Durum</span><select name="status">${Object.entries(statuses).map(([k, v]) => `<option value="${k}" ${cur.status === k ? 'selected' : ''}>${esc(v.tr)}</option>`).join('')}</select></label>
+    <label class="field"><span>İkon <small>(fotoğraf yoksa)</small></span><span style="display:flex;gap:10px;align-items:center"><span id="icp">${shopIc(cur.icon)}</span><select name="icon" style="flex:1">${Object.entries(SHOP_ICON_NAMES).map(([k, v]) => `<option value="${k}" ${cur.icon === k ? 'selected' : ''}>${v}</option>`).join('')}</select></span></label></div>
+    <div class="field"><span class="lbl">Ürün fotoğrafı</span><div class="logo-prev" id="ip"></div>
+     <label class="btn line sm" style="cursor:pointer;align-self:flex-start">Fotoğraf yükle<input type="file" accept="image/png,image/jpeg,image/webp" id="ipick" style="position:absolute;width:1px;height:1px;opacity:0"></label>
+     <input type="hidden" name="image" value="${esc(cur.image || '')}"></div>
+    <div class="row2"><label class="field"><span>Sıra</span><input type="number" name="sort" value="${esc(cur.sort)}" min="0"></label>
+    <label class="toggle" style="border:0"><span><b>Sitede görünsün</b></span><span class="switch"><input type="checkbox" name="visible" ${cur.visible ? 'checked' : ''} aria-label="Sitede görünsün"><span></span></span></label></div>
+    ${enBox(`<label class="field"><span>Ürün adı</span><input type="text" name="name_en" value="${esc(cur.name_en || '')}" maxlength="120"></label>
+     <label class="field"><span>Kategori</span><input type="text" name="category_en" value="${esc(cur.category_en || '')}" maxlength="60"></label>
+     <label class="field"><span>Kısa açıklama</span><textarea name="description_en" rows="3" maxlength="600">${esc(cur.description_en || '')}</textarea></label>`)}
+    <div class="actions"><button class="btn" type="submit">${cur.id ? 'Kaydet' : 'Ekle'}</button><button class="btn ghost" type="button" id="pcancel">Vazgeç</button>${cur.id ? '<button class="btn danger" type="button" id="pdel">Sil</button>' : ''}</div>
+   </form>` : `<div class="card"><p class="hint" style="margin:0">Düzenlemek için listeden bir ürün seçin ya da “Ürün ekle”ye basın.</p></div>`;
+  shell('destek', 'Destek Ol (ürünler)', 'Ürün satışıyla bağış sayfası. Gelen ön talepler “Gelen formlar”da görünür.', `
+   <form class="card" id="shf" novalidate>
+    <div class="head"><h2>Sayfa</h2><span>${shop.published ? '<span class="badge b-pub">Yayında</span>' : '<span class="badge b-draft">Gizli</span>'}</span></div>
+    <label class="toggle"><span><b>Sayfayı yayınla</b><br><small class="hint">Kapalıyken sayfa ziyaretçilere “bulunamadı” der ve menüde görünmez; panele giriş yapmış kişiler önizleyebilir. Açınca menüye “Destek Ol” eklenir.</small></span><span class="switch"><input type="checkbox" name="published" ${shop.published ? 'checked' : ''} aria-label="Sayfayı yayınla"><span></span></span></label>
+    <label class="field"><span>Başlık</span><input type="text" name="title" value="${esc(shop.title)}" maxlength="120"></label>
+    <label class="field"><span>Giriş metni</span><textarea name="intro" rows="3" maxlength="1200">${esc(shop.intro || '')}</textarea></label>
+    <label class="field"><span>Bilgi notu <small>(ürünlerin altında)</small></span><textarea name="note" rows="2" maxlength="600">${esc(shop.note || '')}</textarea></label>
+    ${enBox(`<label class="field"><span>Başlık</span><input type="text" name="en_title" value="${esc(en.title || '')}" maxlength="120"></label>
+     <label class="field"><span>Giriş metni</span><textarea name="en_intro" rows="3" maxlength="1200">${esc(en.intro || '')}</textarea></label>
+     <label class="field"><span>Bilgi notu</span><textarea name="en_note" rows="2" maxlength="600">${esc(en.note || '')}</textarea></label>`)}
+    <div class="actions"><button class="btn" type="submit">Kaydet</button><a class="btn line" href="/destek" target="_blank" rel="noopener">${ic('eye', 16)} Önizle</a>${shop.updated ? `<span class="hint">Son güncelleme: ${d8(shop.updated.at)} · ${esc(shop.updated.by)}</span>` : ''}</div>
+   </form>
+   <div class="cols" style="margin-top:20px">${list}${form}</div>`);
+  const sf = $('#shf');
+  sf.onsubmit = (e) => { e.preventDefault(); busy($('button[type=submit]', sf), async () => {
+    const x = formData(sf);
+    if (x.published && !shop.published && !confirm('Sayfa herkese açılacak ve menüye “Destek Ol” eklenecek. Devam edilsin mi?')) return;
+    await api('/shop', { method: 'PUT', body: { published: x.published, title: x.title, intro: x.intro, note: x.note, en: pickEn(x, ['title', 'intro', 'note']) } });
+    toast(x.published ? 'Kaydedildi. Sayfa yayında.' : 'Kaydedildi. Sayfa gizli.'); viewShop(editId);
+  }); };
+  $('#pnew').onclick = () => { location.hash = 'destek/yeni'; };
+  $$('tr.click').forEach((tr) => { const go = () => { location.hash = 'destek/' + tr.dataset.id; }; tr.onclick = go; tr.onkeydown = (e) => e.key === 'Enter' && go(); });
+  if (!cur) return;
+  const f = $('#prf');
+  f.icon.onchange = () => { $('#icp').innerHTML = shopIc(f.icon.value); };
+  const drawImg = () => { $('#ip').innerHTML = f.image.value ? `<img src="${esc(f.image.value)}" alt="Ürün fotoğrafı önizleme"><button class="btn ghost sm" type="button" id="idel">Kaldır</button>` : `<span class="hint">Fotoğraf yoksa ikon görünür.</span>`; if ($('#idel')) $('#idel').onclick = () => { f.image.value = ''; drawImg(); }; };
+  drawImg();
+  $('#ipick').onchange = (e) => busy(null, async () => { const file = e.target.files[0]; if (!file) return; const r = await upload(file, { max: 1200 }); f.image.value = r.url; drawImg(); });
+  $('#pcancel').onclick = () => { location.hash = 'destek'; };
+  if ($('#pdel')) $('#pdel').onclick = () => busy($('#pdel'), async () => { if (!confirm(`“${cur.name}” silinsin mi?`)) return; await api('/products/' + cur.id, { method: 'DELETE' }); toast('Silindi.'); location.hash = 'destek'; });
+  f.onsubmit = (e) => { e.preventDefault(); busy($('button[type=submit]', f), async () => {
+    await api(cur.id ? '/products/' + cur.id : '/products', { method: cur.id ? 'PUT' : 'POST', body: formData(f) });
+    toast(cur.id ? 'Kaydedildi.' : 'Eklendi.'); if (cur.id) viewShop(cur.id); else location.hash = 'destek';
+  }); };
+}
+
 // ---------- rakamlar ----------
 async function viewNumbers() {
   const d = await api('/numbers');
@@ -535,17 +619,18 @@ async function viewForms(selId) {
   S.counts.newForms = forms.filter((x) => x.status === 'Yeni').length;
   const list = forms.filter((x) => x.kind === formKind);
   const sel = forms.find((x) => String(x.id) === String(selId)) || null;
-  const label = { ad: 'AD SOYAD', kurum: 'KURUM', gorev: 'GÖREV', eposta: 'E-POSTA', telefon: 'TELEFON', durum: 'DURUM', alan: 'ALAN', mesaj: 'MESAJ', dil: 'GELDİĞİ SAYFA' };
-  const detail = sel ? `<form class="card" id="ff" style="position:sticky;top:20px"><div class="head"><h2>${sel.kind === 'kurum' ? 'Kurumsal talep' : 'Gönüllü başvurusu'}</h2><span class="hint">${d8(sel.created_at)}</span></div>
+  const label = { ad: 'AD SOYAD', kurum: 'KURUM', gorev: 'GÖREV', eposta: 'E-POSTA', telefon: 'TELEFON', durum: 'DURUM', alan: 'ALAN', urun: 'ÜRÜN', adet: 'ADET', mesaj: 'MESAJ', dil: 'GELDİĞİ SAYFA' };
+  const KIND = { kurum: 'Kurumsal talep', gonullu: 'Gönüllü başvurusu', urun: 'Ürün ön talebi' };
+  const detail = sel ? `<form class="card" id="ff" style="position:sticky;top:20px"><div class="head"><h2>${KIND[sel.kind] || 'Form'}</h2><span class="hint">${d8(sel.created_at)}</span></div>
     ${Object.entries(label).filter(([k]) => sel.data[k]).map(([k, l]) => `<div class="field"><span class="hint" style="font-weight:700">${l}</span><span style="white-space:pre-wrap">${esc(sel.data[k])}</span></div>`).join('')}
     <label class="field"><span>Durum</span><select name="status">${statuses.map((s) => `<option ${s === sel.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
     <label class="field"><span>İç not</span><textarea name="note" rows="3" placeholder="Yalnızca panelde görünür">${esc(sel.note || '')}</textarea></label>
     <div class="actions"><button class="btn" type="submit">Kaydet</button><button class="btn danger" type="button" id="fdel">Sil</button></div>
     <p class="hint" style="margin:0">Yanıtlamak için e-posta adresini kopyalayıp kendi e-postanızdan yazın.</p></form>`
     : `<div class="card"><p class="hint" style="margin:0">Ayrıntısını görmek için listeden bir satır seçin.</p></div>`;
-  const cols = formKind === 'kurum' ? [['ad', 'AD SOYAD'], ['kurum', 'KURUM'], ['alan', 'ALAN']] : [['ad', 'AD SOYAD'], ['durum', 'DURUMU'], ['alan', 'İLGİ ALANI']];
+  const cols = formKind === 'kurum' ? [['ad', 'AD SOYAD'], ['kurum', 'KURUM'], ['alan', 'ALAN']] : formKind === 'urun' ? [['ad', 'AD SOYAD'], ['urun', 'ÜRÜN'], ['adet', 'ADET']] : [['ad', 'AD SOYAD'], ['durum', 'DURUMU'], ['alan', 'İLGİ ALANI']];
   shell('formlar', 'Gelen formlar', 'Siteden gelen talepler; durumlarını buradan takip edin.', `<div class="cols">
-   <div class="card"><div class="tabs" role="group" aria-label="Form türü"><button type="button" data-k="kurum">Kurumsal görüşme (${forms.filter((x) => x.kind === 'kurum').length})</button><button type="button" data-k="gonullu">Gönüllü başvurusu (${forms.filter((x) => x.kind === 'gonullu').length})</button></div>
+   <div class="card"><div class="tabs" role="group" aria-label="Form türü"><button type="button" data-k="kurum">Kurumsal görüşme (${forms.filter((x) => x.kind === 'kurum').length})</button><button type="button" data-k="gonullu">Gönüllü başvurusu (${forms.filter((x) => x.kind === 'gonullu').length})</button><button type="button" data-k="urun">Ürün ön talebi (${forms.filter((x) => x.kind === 'urun').length})</button></div>
    ${list.length ? `<div class="scroll"><table class="stack"><thead><tr><th>TARİH</th>${cols.map(([, l]) => `<th>${l}</th>`).join('')}<th>DURUM</th></tr></thead><tbody>
     ${list.map((x) => `<tr class="click ${sel && sel.id === x.id ? 'sel' : ''}" data-id="${x.id}" tabindex="0"><td>${d8(x.created_at)}</td>${cols.map(([k]) => `<td>${esc(x.data[k] || '–')}</td>`).join('')}<td><span class="badge ${x.status === 'Yeni' ? 'b-pend' : 'b-draft'}">${esc(x.status)}</span></td></tr>`).join('')}
    </tbody></table></div>` : `<div class="empty">Henüz form gelmedi.</div>`}</div>${detail}</div>`);
@@ -561,7 +646,7 @@ async function viewForms(selId) {
 // ---------- kullanıcılar ----------
 const PERM_HINT = {
   content: 'Etkinlik ve haber taslağı oluşturabilir', photos: 'Galeriye fotoğraf ekleyebilir', edit_own: 'Gönderdiği taslakları değiştirebilir',
-  publish: 'İçerik doğrudan sitede yayınlanır; başkalarının içeriğini onaylar', projects: 'Proje metinleri, sponsor ve ortak logoları', numbers: 'Ana sayfa sayaçlarını değiştirebilir',
+  publish: 'İçerik doğrudan sitede yayınlanır; başkalarının içeriğini onaylar', projects: 'Proje metinleri, sponsor logoları ve Destek Ol ürünleri', numbers: 'Ana sayfa sayaçlarını değiştirebilir',
   forms: 'Kurumsal ve gönüllü başvurularını görür', appearance: 'Renk temasını değiştirebilir', users: 'Hesap açıp kapatabilir, yetki verebilir',
 };
 function genPass() {

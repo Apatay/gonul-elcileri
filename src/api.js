@@ -4,6 +4,7 @@ import {
   currentUser, publicUser, can, need, rateLimit, recordAttempt,
 } from './auth.js';
 import { getSetting, setSetting, listProjects, rowToProject, rowToEvent, DEFAULT_NUMBERS } from './db.js';
+import { DEFAULT_SHOP, SHOP_ICONS, SHOP_STATUS } from './shop-data.js';
 import { normalizeTheme, PRESETS, DEFAULT_THEME, contrast } from './theme.js';
 
 const MAX_MEDIA = 1_800_000;
@@ -20,7 +21,7 @@ export async function handleApi(req, env, url) {
   const ip = req.headers.get('cf-connecting-ip') || 'yerel';
 
   // Siteden gelen formlar (oturumsuz)
-  const fm = path.match(/^\/api\/form\/(gonullu|kurum)$/);
+  const fm = path.match(/^\/api\/form\/(gonullu|kurum|urun)$/);
   if (fm && method === 'POST') return publicForm(req, env, fm[1], ip);
 
   // Panel API: çapraz site isteklerine karşı özel başlık zorunlu
@@ -80,6 +81,34 @@ export async function handleApi(req, env, url) {
   if (m && method === 'DELETE') {
     need(user, 'projects');
     await env.DB.prepare(`DELETE FROM partners WHERE id=?`).bind(+m[1]).run();
+    return json({ ok: true });
+  }
+
+  // Destek Ol (ürünler)
+  if (path === '/api/shop' && method === 'GET') {
+    need(user, 'projects');
+    const { results } = await env.DB.prepare(`SELECT * FROM products ORDER BY sort, id`).all();
+    return json({ shop: { ...DEFAULT_SHOP, ...(await getSetting(env, 'shop', DEFAULT_SHOP)) }, products: results, statuses: SHOP_STATUS });
+  }
+  if (path === '/api/shop' && method === 'PUT') {
+    need(user, 'projects');
+    const b = await body(req);
+    const en = b.en || {};
+    const shop = {
+      published: b.published === true,
+      title: str(b.title, 120) || DEFAULT_SHOP.title, intro: str(b.intro, 1200), note: str(b.note, 600),
+      en: { title: str(en.title, 120), intro: str(en.intro, 1200), note: str(en.note, 600) },
+      updated: { at: now(), by: user.name },
+    };
+    await setSetting(env, 'shop', shop);
+    return json({ ok: true, shop });
+  }
+  if (path === '/api/products' && method === 'POST') return saveProduct(req, env, user, null);
+  m = path.match(/^\/api\/products\/(\d+)$/);
+  if (m && method === 'PUT') return saveProduct(req, env, user, +m[1]);
+  if (m && method === 'DELETE') {
+    need(user, 'projects');
+    await env.DB.prepare(`DELETE FROM products WHERE id=?`).bind(+m[1]).run();
     return json({ ok: true });
   }
 
@@ -373,6 +402,20 @@ async function savePartner(req, env, user, id) {
   return json({ ok: true });
 }
 
+async function saveProduct(req, env, user, id) {
+  need(user, 'projects');
+  const b = await body(req);
+  const name = str(b.name, 120);
+  if (!name) throw new HttpError(400, 'Ürün adını yazın.');
+  const status = SHOP_STATUS[b.status] ? b.status : 'fikir';
+  const icon = SHOP_ICONS[b.icon] ? b.icon : 'gift';
+  const vals = [name, str(b.name_en, 120) || null, str(b.description, 600), str(b.description_en, 600) || null, str(b.category, 60), str(b.category_en, 60) || null,
+    str(b.price, 40), icon, safeUrl(b.image), status, int(b.sort) ?? 0, b.visible === false ? 0 : 1, now()];
+  if (id) await env.DB.prepare(`UPDATE products SET name=?,name_en=?,description=?,description_en=?,category=?,category_en=?,price=?,icon=?,image=?,status=?,sort=?,visible=?,updated_at=? WHERE id=?`).bind(...vals, id).run();
+  else await env.DB.prepare(`INSERT INTO products(name,name_en,description,description_en,category,category_en,price,icon,image,status,sort,visible,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(...vals).run();
+  return json({ ok: true });
+}
+
 async function numbers(env) {
   const list = await getSetting(env, 'numbers', DEFAULT_NUMBERS);
   const meta = await getSetting(env, 'numbers_meta', null);
@@ -433,12 +476,14 @@ const FORM_MSG = {
     bad: 'Form okunamadı.', name: 'Lütfen adınızı yazın.', email: 'Lütfen geçerli bir e-posta yazın.', company: 'Lütfen kurum adını yazın.',
     kvkk: 'Devam etmek için aydınlatma metnini onaylayın.', thanks: 'Teşekkürler!',
     okKurum: 'Teşekkürler! Talebiniz bize ulaştı; en kısa sürede sizinle iletişime geçeceğiz.', okGonullu: 'Teşekkürler! Başvurun bize ulaştı; ekibimiz seninle iletişime geçecek.',
+    okUrun: 'Teşekkürler! Ön talebin bize ulaştı; satış başladığında seninle iletişime geçeceğiz.',
     limit: 'Çok fazla deneme yapıldı. Lütfen biraz sonra tekrar deneyin.',
   },
   en: {
     bad: 'The form could not be read.', name: 'Please enter your name.', email: 'Please enter a valid email address.', company: 'Please enter your company name.',
     kvkk: 'Please accept the privacy notice to continue.', thanks: 'Thank you!',
     okKurum: 'Thank you! We have received your request and will get back to you soon.', okGonullu: 'Thank you! We have received your application and our team will be in touch.',
+    okUrun: 'Thank you! We have received your pre-order request and will contact you when sales begin.',
     limit: 'Too many attempts. Please try again a little later.',
   },
 };
@@ -449,14 +494,15 @@ async function publicForm(req, env, kind, ip) {
   try { fd = await req.formData(); } catch { fd = null; }
   const lang = fd && fd.get('lang') === 'en' ? 'en' : 'tr';
   const M = FORM_MSG[lang];
-  const back = lang === 'en' ? (kind === 'gonullu' ? '/en/volunteer' : '/en/corporate') : kind === 'gonullu' ? '/gonullu-ol' : '/kurumlar';
+  const BACK = { gonullu: ['/gonullu-ol', '/en/volunteer'], kurum: ['/kurumlar', '/en/corporate'], urun: ['/destek', '/en/support'] };
+  const back = BACK[kind][lang === 'en' ? 1 : 0];
   const reply = (ok, message, status = 200) =>
     wantsJson ? json({ ok, message }, status) : Response.redirect(new URL(`${back}?${ok ? 'gonderildi=1' : 'hata=1'}#form`, req.url).toString(), 303);
   if (!fd) return reply(false, M.bad, 400);
   if (str(fd.get('website'))) return reply(true, M.thanks);
   try { await rateLimit(env, 'form:' + ip, 6, 60 * 60e3); } catch { return reply(false, M.limit, 429); }
   const data = {};
-  for (const k of ['ad', 'eposta', 'telefon', 'durum', 'kurum', 'gorev', 'mesaj']) {
+  for (const k of ['ad', 'eposta', 'telefon', 'durum', 'kurum', 'gorev', 'urun', 'adet', 'mesaj']) {
     const v = str(fd.get(k), k === 'mesaj' ? 3000 : 160);
     if (v && v !== 'Seçiniz') data[k] = v;
   }
@@ -469,5 +515,5 @@ async function publicForm(req, env, kind, ip) {
   if (!fd.get('kvkk')) return reply(false, M.kvkk, 400);
   await env.DB.prepare(`INSERT INTO forms(kind,data,status,created_at) VALUES(?,?,?,?)`).bind(kind, JSON.stringify(data), 'Yeni', now()).run();
   await recordAttempt(env, 'form:' + ip);
-  return reply(true, kind === 'kurum' ? M.okKurum : M.okGonullu);
+  return reply(true, kind === 'kurum' ? M.okKurum : kind === 'urun' ? M.okUrun : M.okGonullu);
 }

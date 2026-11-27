@@ -5,7 +5,7 @@ export const PERMS = {
   photos: 'Fotoğraf yükleme',
   edit_own: 'Kendi içeriğini düzenleme',
   publish: 'Onaysız yayınlama',
-  projects: 'Proje ve ortak sayfalarını düzenleme',
+  projects: 'Proje, ortak ve ürün sayfalarını düzenleme',
   numbers: 'Rakamları güncelleme',
   forms: 'Gelen formları görme',
   appearance: 'Görünüm ayarları',

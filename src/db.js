@@ -1,6 +1,7 @@
 import seedProjects from './seed-projects.json';
 import { DEFAULT_THEME } from './theme.js';
 import { now } from './util.js';
+import { DEFAULT_SHOP, SEED_PRODUCTS } from './shop-data.js';
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL, login TEXT NOT NULL UNIQUE, pass TEXT NOT NULL, salt TEXT NOT NULL, role TEXT NOT NULL, perms TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, must_change INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, last_login TEXT)`,
@@ -13,6 +14,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, title TEXT NOT NULL, project TEXT, date TEXT, place TEXT, summary TEXT, body TEXT, hook TEXT, volunteers INTEGER, beneficiaries INTEGER, beneficiary_label TEXT, hours REAL, photos TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL, author INTEGER, consent INTEGER NOT NULL DEFAULT 0, created_at TEXT, updated_at TEXT, published_at TEXT)`,
   `CREATE INDEX IF NOT EXISTS events_status ON events(status, date)`,
   `CREATE TABLE IF NOT EXISTS partners(id INTEGER PRIMARY KEY, name TEXT NOT NULL, tier TEXT NOT NULL, note TEXT, logo TEXT, url TEXT, sort INTEGER NOT NULL DEFAULT 0, visible INTEGER NOT NULL DEFAULT 1)`,
+  `CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_en TEXT, description TEXT, description_en TEXT, category TEXT, category_en TEXT, price TEXT, icon TEXT, image TEXT, status TEXT NOT NULL DEFAULT 'fikir', sort INTEGER NOT NULL DEFAULT 0, visible INTEGER NOT NULL DEFAULT 1, updated_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS forms(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Yeni', note TEXT, created_at TEXT NOT NULL)`,
 ];
 
@@ -34,11 +36,31 @@ export async function ensureDb(env) {
   done = true;
 }
 
-// Sürüm 2: İngilizce alanlar
 async function migrate(env) {
+  const v = await env.DB.prepare(`SELECT value FROM settings WHERE key='schema'`).first();
+  const ver = v ? +JSON.parse(v.value) : 1;
+  if (ver < 2) await migrateV2(env);
+  if (ver < 3) await migrateV3(env);
+}
+
+// Sürüm 3: Destek Ol (ürünler) – sayfa gizli başlar, örnek ürün fikirleriyle
+async function migrateV3(env) {
   const db = env.DB;
-  const v = await db.prepare(`SELECT value FROM settings WHERE key='schema'`).first();
-  if (v && +JSON.parse(v.value) >= 2) return;
+  const t = now();
+  // 'shop' düz INSERT ve ilk sırada: aynı anda iki istek gelirse ikinci toplu işlem tümüyle geri alınır
+  const stmts = [db.prepare(`INSERT INTO settings(key,value) VALUES('shop',?)`).bind(JSON.stringify(DEFAULT_SHOP))];
+  SEED_PRODUCTS.forEach(([name, cat, desc, icon, status, name_en, cat_en, desc_en], i) => stmts.push(
+    db.prepare(`INSERT INTO products(name,category,description,icon,status,name_en,category_en,description_en,sort,visible,updated_at) VALUES(?,?,?,?,?,?,?,?,?,1,?)`)
+      .bind(name, cat, desc, icon, status, name_en, cat_en, desc_en, i * 10, t)));
+  stmts.push(db.prepare(`INSERT INTO settings(key,value) VALUES('schema','3') ON CONFLICT(key) DO UPDATE SET value='3'`));
+  try { await db.batch(stmts); } catch (e) {
+    if (!/UNIQUE|constraint/i.test(String(e.message))) throw e;
+  }
+}
+
+// Sürüm 2: İngilizce alanlar
+async function migrateV2(env) {
+  const db = env.DB;
   for (const sql of [`ALTER TABLE events ADD COLUMN en TEXT NOT NULL DEFAULT '{}'`, `ALTER TABLE partners ADD COLUMN note_en TEXT`, `ALTER TABLE partners ADD COLUMN name_en TEXT`]) {
     try { await db.prepare(sql).run(); } catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
   }

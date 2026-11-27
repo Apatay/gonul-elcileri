@@ -8,6 +8,8 @@ function trDate(iso, withDay = true) {
 const fmt = (n) => (n === null || n === undefined || n === '' ? '' : Number(n).toLocaleString(t('locale')));
 import { getSetting, listProjects, rowToProject, rowToEvent, DEFAULT_NUMBERS } from './db.js';
 import { themeVars, DEFAULT_THEME } from './theme.js';
+import { currentUser } from './auth.js';
+import { DEFAULT_SHOP, SHOP_ICONS, SHOP_STATUS } from './shop-data.js';
 
 const H = "font-family: 'Plus Jakarta Sans', Inter, sans-serif";
 
@@ -25,6 +27,13 @@ const T = {
     card: 'Proje künyesi', area: 'ALAN', region: 'BÖLGE', runBy: 'YÜRÜTEN', vol: 'GÖNÜLLÜ', volHours: 'GÖNÜLLÜLÜK SAATİ', backers: 'DESTEKÇİLER', sdg: 'BM AMACI',
     supportThis: 'Bu projeye destek olun', supportDefault: 'Kurumunuz bu projenin bir dönemini üstlenebilir; birlikte planlayalım.', corpSupport: 'Kurumsal destek', joinVol: 'Gönüllü olarak katıl',
     projectLink: (n) => `${n} projesi`, volunteerToo: 'Sen de gönüllü ol',
+    shopNav: 'Destek Ol', shopTitle: 'Destek Ol – Gönül Elçileri', shopEyebrow: 'DESTEK OL', shopHow: 'Nasıl işliyor?',
+    shopSteps: [['Ürününü seç', 'Maskotumuz ve logomuzla hazırladığımız ürünlerden beğendiğini seç.'], ['Ön talebini bırak', 'Formu doldur; satış başladığında seninle iletişime geçelim.'], ['Gelir projelere gitsin', 'Elde edilen gelir sosyal sorumluluk projelerimize aktarılır.']],
+    shopProducts: 'Ürünlerimiz', shopProductsSub: 'Ürünlerimiz hazırlık aşamasında. Fiyatlar satış başladığında açıklanacak.', priceSoon: 'Fiyat yakında', request: 'Ön talep bırak',
+    formTitle: 'Ön talep bırak', formSub: 'Satış başladığında ilk sen haberdar ol. Ödeme alınmaz; bu yalnızca bir ilgi bildirimidir.',
+    fName: 'Ad soyad', fEmail: 'E-posta', fPhone: 'Telefon', fProduct: 'İlgilendiğin ürün', fAny: 'Birden fazla / henüz karar vermedim', fQty: 'Adet', fMsg: 'Notun', fMsgPh: 'Beden, renk ya da başka bir isteğin varsa yaz.',
+    fKvkk: 'Kişisel verilerimin KVKK aydınlatma metni kapsamında işlenmesini kabul ediyorum.', fSend: 'Ön talebimi gönder', fHoney: 'Bu alanı boş bırakın',
+    preview: 'Önizleme: Bu sayfa şu anda gizli. Yalnızca panele giriş yapmış kişiler görebilir; menüde görünmez. Yayınlamak için panelde “Destek Ol” bölümünü kullanın.',
     nf: 'Sayfa bulunamadı', nfSub: 'Aradığınız sayfa taşınmış ya da kaldırılmış olabilir.', backHome: 'Ana sayfaya dön', nfTitle: 'Bulunamadı – Gönül Elçileri',
     months: ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'], locale: 'tr-TR',
   },
@@ -40,6 +49,13 @@ const T = {
     card: 'Project details', area: 'AREA', region: 'REGION', runBy: 'RUN BY', vol: 'VOLUNTEERS', volHours: 'VOLUNTEER HOURS', backers: 'SUPPORTERS', sdg: 'UN GOAL',
     supportThis: 'Support this project', supportDefault: 'Your company can take on a term of this project; let us plan it together.', corpSupport: 'Corporate support', joinVol: 'Join as a volunteer',
     projectLink: (n) => `Project: ${n}`, volunteerToo: 'Volunteer with us',
+    shopNav: 'Support Us', shopTitle: 'Support Us – Gönül Elçileri', shopEyebrow: 'SUPPORT US', shopHow: 'How it works',
+    shopSteps: [['Choose a product', 'Pick your favourite from the products we design with our mascot and logo.'], ['Leave a pre-order request', 'Fill in the form and we will contact you when sales begin.'], ['Income goes to our projects', 'The income is transferred to our social responsibility projects.']],
+    shopProducts: 'Our products', shopProductsSub: 'Our products are still being prepared. Prices will be announced when sales begin.', priceSoon: 'Price coming soon', request: 'Leave a request',
+    formTitle: 'Leave a pre-order request', formSub: 'Be the first to know when sales begin. No payment is taken; this is only a notice of interest.',
+    fName: 'Full name', fEmail: 'Email', fPhone: 'Phone', fProduct: 'Product you are interested in', fAny: 'More than one / not sure yet', fQty: 'Quantity', fMsg: 'Your note', fMsgPh: 'Let us know your size, colour or any other request.',
+    fKvkk: 'I agree to the processing of my personal data under the KVKK privacy notice.', fSend: 'Send my request', fHoney: 'Leave this field empty',
+    preview: 'Preview: this page is currently hidden. Only people signed in to the panel can see it, and it is not in the menu. Publish it from the “Destek Ol” section of the panel.',
     nf: 'Page not found', nfSub: 'The page you are looking for may have moved or been removed.', backHome: 'Back to home', nfTitle: 'Not found – Gönül Elçileri',
     months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'], locale: 'en-GB',
   },
@@ -59,11 +75,11 @@ function sdgText(p, long) {
   return long && SDG_EN[n - 1] ? `SDG ${n} – ${SDG_EN[n - 1]}` : `SDG ${n}`;
 }
 const P = {
-  tr: { home: '/', projects: '/projeler', events: '/etkinlikler', corp: '/kurumlar', vol: '/gonullu-ol', project: (s) => `/proje/${s}`, event: (i) => `/etkinlik/${i}` },
-  en: { home: '/en', projects: '/en/projects', events: '/en/events', corp: '/en/corporate', vol: '/en/volunteer', project: (s) => `/en/project/${s}`, event: (i) => `/en/event/${i}` },
+  tr: { shop: '/destek', home: '/', projects: '/projeler', events: '/etkinlikler', corp: '/kurumlar', vol: '/gonullu-ol', project: (s) => `/proje/${s}`, event: (i) => `/etkinlik/${i}` },
+  en: { shop: '/en/support', home: '/en', projects: '/en/projects', events: '/en/events', corp: '/en/corporate', vol: '/en/volunteer', project: (s) => `/en/project/${s}`, event: (i) => `/en/event/${i}` },
 };
 const u = (k, x) => (typeof P[L][k] === 'function' ? P[L][k](x) : P[L][k]);
-const PAIRS = [['/', '/en'], ['/projeler', '/en/projects'], ['/etkinlikler', '/en/events'], ['/kurumlar', '/en/corporate'], ['/hakkimizda', '/en/about'], ['/gonullu-ol', '/en/volunteer']];
+const PAIRS = [['/', '/en'], ['/projeler', '/en/projects'], ['/etkinlikler', '/en/events'], ['/kurumlar', '/en/corporate'], ['/hakkimizda', '/en/about'], ['/gonullu-ol', '/en/volunteer'], ['/destek', '/en/support']];
 function altPath(path) {
   for (const [tr, en] of PAIRS) { if (path === tr) return en; if (path === en) return tr; }
   let m = path.match(/^\/proje\/(.+)$/); if (m) return `/en/project/${m[1]}`;
@@ -89,11 +105,14 @@ async function template(env, req, name) {
   return r.text();
 }
 
-function fill(html, { title, theme, slots = {}, path = '/' }) {
+function fill(html, { title, theme, slots = {}, path = '/', shop = null, noindex = false }) {
   const other = altPath(path);
   const [trP, enP] = L === 'tr' ? [path, other] : [other, path];
-  const head = `<style id="tema">${themeVars(theme)}</style>\n<link rel="alternate" hreflang="tr" href="${trP}">\n<link rel="alternate" hreflang="en" href="${enP}">`;
-  html = html.replace('<!--TITLE-->', esc(title)).replace('<!--THEME-->', head).replace('<!--LANG-->', langSwitch(path));
+  const head = `<style id="tema">${themeVars(theme)}</style>\n<link rel="alternate" hreflang="tr" href="${trP}">\n<link rel="alternate" hreflang="en" href="${enP}">${noindex ? '\n<meta name="robots" content="noindex">' : ''}`;
+  // Destek Ol yayındaysa menüde görünür
+  const cur = path === u('shop');
+  const shopLink = shop?.published ? `<a href="${u('shop')}" ${cur ? 'aria-current="page" ' : ''}style="color: ${cur ? 'var(--p)' : '#13221C'}; text-decoration: none; font-weight: ${cur ? 700 : 500}">${t('shopNav')}</a>\n` : '';
+  html = html.replace('<!--TITLE-->', esc(title)).replace('<!--THEME-->', head).replace('<!--LANG-->', shopLink + langSwitch(path));
   for (const [k, v] of Object.entries(slots)) {
     if (v === null || v === undefined) continue; // tasarımdaki içerik kalsın
     const re = new RegExp(`<!--S:${k}-->[\\s\\S]*?<!--/S:${k}-->`);
@@ -315,6 +334,70 @@ function notFound() {
 <a href="${u('home')}" style="background: var(--p); color: #FFFFFF; text-decoration: none; padding: 14px 22px; border-radius: 999px; font-weight: 600">${t('backHome')}</a></div></section>`;
 }
 
+// ---------- destek ol (ürünler) ----------
+const shopTxt = (shop, k) => (L === 'en' && shop.en?.[k] ? shop.en[k] : shop[k]) || '';
+const prod = (p, k) => (L === 'en' && p[k + '_en'] ? p[k + '_en'] : p[k]) || '';
+const STATUS_STYLE = { fikir: 'background: #EEF1EF; color: #4B5B54', yakinda: 'background: var(--as); color: var(--ad)', satista: 'background: var(--p); color: #FFFFFF', tukendi: 'background: #E5E7E6; color: #6B7570' };
+const FIELD = 'border: 1px solid #C9D6CF; border-radius: 12px; padding: 12px 14px; font-size: 15px';
+const LBL = 'font-size: 14px; font-weight: 600';
+function productCard(p) {
+  const name = prod(p, 'name');
+  const img = safeUrl(p.image);
+  const icon = SHOP_ICONS[p.icon] || SHOP_ICONS.gift;
+  const visual = img
+    ? `<img src="${esc(img)}" alt="${esc(name)}" loading="lazy" style="width: 100%; height: 220px; object-fit: cover; display: block">`
+    : `<div style="height: 220px; background: var(--soft); display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="84" height="84" viewBox="0 0 24 24" fill="none" stroke="var(--p)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></div>`;
+  const st = SHOP_STATUS[p.status] ? p.status : 'fikir';
+  const cat = prod(p, 'category');
+  const price = p.price ? `<strong style="${H}; font-size: 20px">${esc(p.price)}</strong>` : `<span style="font-size: 14px; color: ${MU}; font-weight: 600">${t('priceSoon')}</span>`;
+  const req = st === 'tukendi' ? '' : `<a href="#talep" data-urun="${esc(p.name)}" style="font-weight: 600; font-size: 15px">${t('request')}<span class="sr"> – ${esc(name)}</span></a>`;
+  return `<article style="background: #FFFFFF; border: 1px solid ${LN}; border-radius: 22px; overflow: hidden; display: flex; flex-direction: column">
+${visual}<div style="padding: 22px 24px 24px; display: flex; flex-direction: column; gap: 10px; flex-grow: 1">
+<div style="display: flex; gap: 8px; flex-wrap: wrap">${cat ? `<span style="background: var(--soft); color: var(--p); font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px">${esc(cat)}</span>` : ''}<span style="${STATUS_STYLE[st]}; font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px">${SHOP_STATUS[st][L]}</span></div>
+<h3 style="margin: 0; font-size: 20px; font-weight: 700; line-height: 1.25">${esc(name)}</h3>
+${prod(p, 'description') ? `<p style="margin: 0; font-size: 15px; line-height: 1.55; color: ${MU}">${esc(prod(p, 'description'))}</p>` : ''}
+<div style="margin-top: auto; padding-top: 12px; border-top: 1px solid ${LN}; display: flex; justify-content: space-between; align-items: center; gap: 12px">${price}${req}</div>
+</div></article>`;
+}
+function shopForm(products) {
+  const open = products.filter((p) => p.status !== 'tukendi');
+  return `<form method="post" action="/api/form/urun" data-form="urun" style="display: flex; flex-wrap: wrap; gap: 18px" aria-label="${t('formTitle')}">
+<div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px"><label for="u-ad" style="${LBL}">${t('fName')}</label><input id="u-ad" name="ad" type="text" autocomplete="name" style="${FIELD}"></div>
+<div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px"><label for="u-eposta" style="${LBL}">${t('fEmail')}</label><input id="u-eposta" name="eposta" type="email" autocomplete="email" style="${FIELD}"></div>
+<div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px"><label for="u-tel" style="${LBL}">${t('fPhone')}</label><input id="u-tel" name="telefon" type="tel" autocomplete="tel" style="${FIELD}"></div>
+<div style="flex: 3 1 360px; display: flex; flex-direction: column; gap: 6px"><label for="u-urun" style="${LBL}">${t('fProduct')}</label><select id="u-urun" name="urun" style="${FIELD}; background: #FFFFFF"><option value="${esc(T.tr.fAny)}">${t('fAny')}</option>${open.map((p) => `<option value="${esc(p.name)}">${esc(prod(p, 'name'))}</option>`).join('')}</select></div>
+<div style="flex: 1 1 120px; display: flex; flex-direction: column; gap: 6px"><label for="u-adet" style="${LBL}">${t('fQty')}</label><input id="u-adet" name="adet" type="number" min="1" max="99" value="1" inputmode="numeric" style="${FIELD}"></div>
+<div style="flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px"><label for="u-not" style="${LBL}">${t('fMsg')}</label><textarea id="u-not" name="mesaj" rows="3" placeholder="${t('fMsgPh')}" style="${FIELD}; resize: vertical"></textarea></div>
+<div style="flex: 1 1 100%"><label for="u-kvkk" style="display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: ${MU}; line-height: 1.5"><input id="u-kvkk" name="kvkk" type="checkbox" style="width: 18px; height: 18px; margin-top: 2px; accent-color: var(--p)"><span>${t('fKvkk')}</span></label></div>
+<div style="flex: 1 1 100%"><button type="submit" style="background: var(--a); color: #FFFFFF; border: none; padding: 16px 26px; border-radius: 999px; font-size: 16px; font-weight: 600; cursor: pointer">${t('fSend')}</button></div>
+<input type="hidden" name="lang" value="${L}"><div aria-hidden="true" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden"><label>${t('fHoney')}<input name="website" tabindex="-1" autocomplete="off"></label></div></form>`;
+}
+function shopPage(shop, products, preview) {
+  const banner = preview ? `<div role="note" style="background: #FFF4D6; border-bottom: 1px solid #F1D48A; color: #6B4E00"><div style="max-width: 1200px; margin: 0 auto; padding: 14px 32px; font-size: 15px; font-weight: 600; line-height: 1.5">${t('preview')}</div></div>` : '';
+  const steps = t('shopSteps').map(([h, p], i) => `<div style="flex: 1 1 260px; background: #FFFFFF; border: 1px solid ${LN}; border-radius: 22px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: var(--p); color: #FFFFFF; display: flex; align-items: center; justify-content: center; ${H}; font-weight: 800; font-size: 18px">${i + 1}</span>
+<h3 style="margin: 0; font-size: 19px; font-weight: 700">${h}</h3><p style="margin: 0; font-size: 15px; line-height: 1.55; color: ${MU}">${p}</p></div>`).join('');
+  const note = shopTxt(shop, 'note');
+  return `${banner}<section style="background: var(--bg)">
+<div style="max-width: 1200px; margin: 0 auto; padding: 72px 32px; display: flex; flex-direction: column; gap: 18px">
+<span style="color: var(--a); font-weight: 600; font-size: 15px; letter-spacing: 0.04em">${t('shopEyebrow')}</span>
+<h1 style="margin: 0; font-size: 56px; line-height: 1.05; font-weight: 800; letter-spacing: -0.02em; max-width: 820px">${esc(shopTxt(shop, 'title'))}</h1>
+${shopTxt(shop, 'intro') ? `<p style="margin: 0; font-size: 20px; line-height: 1.6; color: ${MU}; max-width: 760px">${esc(shopTxt(shop, 'intro'))}</p>` : ''}
+<div style="display: flex; flex-wrap: wrap; gap: 14px; padding-top: 8px"><a href="#urunler" style="background: var(--p); color: #FFFFFF; text-decoration: none; padding: 14px 22px; border-radius: 999px; font-weight: 600">${t('shopProducts')}</a><a href="#talep" style="background: #FFFFFF; color: var(--p); text-decoration: none; padding: 12px 22px; border-radius: 999px; font-weight: 600; border: 2px solid var(--p)">${t('request')}</a></div>
+</div></section>
+<section><div style="max-width: 1200px; margin: 0 auto; padding: 64px 32px 24px; display: flex; flex-direction: column; gap: 24px">
+<h2 style="margin: 0; font-size: 34px; font-weight: 800">${t('shopHow')}</h2><div style="display: flex; flex-wrap: wrap; gap: 20px">${steps}</div></div></section>
+<section id="urunler"><div style="max-width: 1200px; margin: 0 auto; padding: 56px 32px 72px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 10px"><h2 style="margin: 0; font-size: 42px; line-height: 1.15; font-weight: 800">${t('shopProducts')}</h2><p style="margin: 0; font-size: 17px; line-height: 1.6; color: ${MU}">${t('shopProductsSub')}</p></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 24px">${products.map(productCard).join('')}</div>
+${note ? `<p style="margin: 0; background: var(--as); color: var(--ad); border-radius: 16px; padding: 18px 22px; font-size: 15px; line-height: 1.6; font-weight: 500">${esc(note)}</p>` : ''}
+</div></section>
+<section id="talep" style="background: var(--bg)"><div style="max-width: 1200px; margin: 0 auto; padding: 72px 32px; display: flex; flex-wrap: wrap; gap: 40px; align-items: flex-start">
+<div style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 12px"><h2 style="margin: 0; font-size: 38px; line-height: 1.15; font-weight: 800">${t('formTitle')}</h2><p style="margin: 0; font-size: 17px; line-height: 1.6; color: ${MU}">${t('formSub')}</p></div>
+<div style="flex: 999 1 560px; min-width: 0; background: #FFFFFF; border-radius: 28px; padding: 36px">${shopForm(products)}</div>
+</div></section>`;
+}
+
 // ---------- rotalar ----------
 const ROUTES = {
   tr: { '/': 'index', '/projeler': 'projeler', '/etkinlikler': 'etkinlikler', '/kurumlar': 'kurumlar', '/hakkimizda': 'hakkimizda', '/gonullu-ol': 'gonullu-ol' },
@@ -330,7 +413,8 @@ export async function renderPage(req, env, url) {
   // Aynı anda gelen istekler L'yi değiştirebilir: her await sonrası yeniden sabitlenir
   const lang = path === '/en' || path.startsWith('/en/') ? 'en' : 'tr';
   L = lang;
-  const theme = await getSetting(env, 'theme', DEFAULT_THEME);
+  const [theme, shopRaw] = await Promise.all([getSetting(env, 'theme', DEFAULT_THEME), getSetting(env, 'shop', DEFAULT_SHOP)]);
+  const shop = { ...DEFAULT_SHOP, ...shopRaw };
   L = lang;
   const name = ROUTES[L][path];
 
@@ -365,7 +449,7 @@ export async function renderPage(req, env, url) {
         slots.events = events.length > 1 ? events.slice(1).map((e) => eventCard(e, projects)).join('') : `<p style="margin: 0; color: ${MU}">${t('moreSoon')}</p>`;
       }
     }
-    return page(fill(html, { title: TITLES[L][name], theme, slots, path }));
+    return page(fill(html, { shop, title: TITLES[L][name], theme, slots, path }));
   }
 
   let m = path.match(L === 'en' ? /^\/en\/project\/([a-z0-9-]+)$/ : /^\/proje\/([a-z0-9-]+)$/);
@@ -374,11 +458,11 @@ export async function renderPage(req, env, url) {
     L = lang;
     const html = await template(env, req, 'sayfa');
     L = lang;
-    if (!r) return page(fill(html, { title: t('nfTitle'), theme, slots: { main: notFound() }, path }), 404);
+    if (!r) return page(fill(html, { shop, title: t('nfTitle'), theme, slots: { main: notFound() }, path }), 404);
     const p = rowToProject(r);
     const events = await publishedEvents(env, 30, p.slug);
     L = lang;
-    return page(fill(html, { title: `${loc(p, 'name')} – Gönül Elçileri`, theme, slots: { main: projectDetail(p, events) }, path }));
+    return page(fill(html, { shop, title: `${loc(p, 'name')} – Gönül Elçileri`, theme, slots: { main: projectDetail(p, events) }, path }));
   }
   m = path.match(L === 'en' ? /^\/en\/event\/(\d+)$/ : /^\/etkinlik\/(\d+)$/);
   if (m) {
@@ -386,11 +470,24 @@ export async function renderPage(req, env, url) {
     L = lang;
     const html = await template(env, req, 'sayfa');
     L = lang;
-    if (!r) return page(fill(html, { title: t('nfTitle'), theme, slots: { main: notFound() }, path }), 404);
+    if (!r) return page(fill(html, { shop, title: t('nfTitle'), theme, slots: { main: notFound() }, path }), 404);
     const e = rowToEvent(r);
     const pr = e.project ? await env.DB.prepare(`SELECT * FROM projects WHERE slug=?`).bind(e.project).first() : null;
     L = lang;
-    return page(fill(html, { title: `${etitle(e)} – Gönül Elçileri`, theme, slots: { main: eventDetail(e, pr ? rowToProject(pr) : null) }, path }));
+    return page(fill(html, { shop, title: `${etitle(e)} – Gönül Elçileri`, theme, slots: { main: eventDetail(e, pr ? rowToProject(pr) : null) }, path }));
+  }
+  if (path === u('shop')) {
+    // Gizliyken yalnızca panele giriş yapmış kişiler önizleyebilir
+    const user = shop.published ? null : await currentUser(req, env);
+    L = lang;
+    const html = await template(env, req, 'sayfa');
+    L = lang;
+    if (!shop.published && !user) return page(fill(html, { shop, title: t('nfTitle'), theme, slots: { main: notFound() }, path }), 404);
+    const { results } = await env.DB.prepare(`SELECT * FROM products WHERE visible=1 ORDER BY sort, id`).all();
+    L = lang;
+    const res = page(fill(html, { shop, title: t('shopTitle'), theme, slots: { main: shopPage(shop, results, !shop.published) }, path, noindex: !shop.published }));
+    if (!shop.published) res.headers.set('cache-control', 'private, no-store');
+    return res;
   }
   return null;
 }
@@ -399,11 +496,12 @@ export async function notFoundPage(req, env) {
   const path = new URL(req.url).pathname;
   const lang = path === '/en' || path.startsWith('/en/') ? 'en' : 'tr';
   L = lang;
-  const theme = await getSetting(env, 'theme', DEFAULT_THEME);
+  const [theme, shopRaw] = await Promise.all([getSetting(env, 'theme', DEFAULT_THEME), getSetting(env, 'shop', DEFAULT_SHOP)]);
+  const shop = { ...DEFAULT_SHOP, ...shopRaw };
   L = lang;
   const html = await template(env, req, 'sayfa');
   L = lang;
-  return page(fill(html, { title: t('nfTitle'), theme, slots: { main: notFound() }, path: L === 'en' ? '/en' : '/' }), 404);
+  return page(fill(html, { shop, title: t('nfTitle'), theme, slots: { main: notFound() }, path: L === 'en' ? '/en' : '/' }), 404);
 }
 
 export async function serveMedia(env, id) {

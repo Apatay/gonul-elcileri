@@ -21,6 +21,11 @@
   if (sel) sel.addEventListener('change', () => {
     document.querySelectorAll('article[data-project]').forEach((c) => { c.hidden = !!sel.value && c.dataset.project !== sel.value; });
   });
+  // Destek Ol: "Ön talep bırak" bağlantısı ürünü formda seçer
+  const urun = document.getElementById('u-urun');
+  if (urun) document.querySelectorAll('a[data-urun]').forEach((a) => a.addEventListener('click', () => {
+    if ([...urun.options].some((o) => o.value === a.dataset.urun)) urun.value = a.dataset.urun;
+  }));
   // Formlar
   const note = (form, ok, text) => {
     let n = form.querySelector('.ge-note');
