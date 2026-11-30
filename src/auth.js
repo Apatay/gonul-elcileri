@@ -10,6 +10,7 @@ export const PERMS = {
   forms: 'Gelen formları görme',
   appearance: 'Görünüm ayarları',
   users: 'Kullanıcı yönetimi',
+  sunum: 'Sponsor sunumu hazırlama',
 };
 export const ROLES = {
   gonullu: { name: 'Gönüllü', perms: ['content', 'photos', 'edit_own'] },
@@ -90,6 +91,7 @@ export function can(user, perm) {
 export function need(user, perm) {
   if (!user) throw new HttpError(401, 'Oturum açmanız gerekiyor.');
   if (user.must_change) throw new HttpError(403, 'Önce şifrenizi değiştirmeniz gerekiyor.');
+  if (user.consent?.needed) throw new HttpError(403, 'Devam etmek için önce açık rıza beyanını onaylamanız gerekiyor.');
   if (perm && !can(user, perm)) throw new HttpError(403, 'Bu işlem için yetkiniz yok.');
   return user;
 }

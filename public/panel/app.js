@@ -14,6 +14,7 @@ async function api(path, { method = 'GET', body, raw, type } = {}) {
   const r = await fetch('/api' + path, { method, headers, body: raw ? body : body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
   const d = await r.json().catch(() => ({}));
   if (r.status === 401 && path !== '/login') { S.user = null; boot(); throw new Error(d.error || 'Oturum kapandı.'); }
+  if (r.status === 403 && /açık rıza/.test(d.error || '') && S.user) { S.user.consent = { needed: true }; boot(); }
   if (!r.ok) throw new Error(d.error || 'Bir sorun oluştu.');
   return d;
 }
@@ -67,6 +68,7 @@ const I = {
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>',
   bag: '<path d="M5 8h14l-1 13H6Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  present: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M7 12l3-3 3 2 4-4"/>',
   img: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
 };
 const ic = (k, size = 20, color = 'currentColor') => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
@@ -108,6 +110,7 @@ async function boot() {
     if (me.user) {
       S.user = me.user; S.perms = me.perms; S.roles = me.roles;
       if (S.user.must_change) return viewForcePassword();
+      if (S.user.consent?.needed) return viewConsent();
       window.onhashchange = route;
       return route();
     }
@@ -191,7 +194,9 @@ const MENU = [
   ['destek', 'Destek Ol (ürünler)', 'bag', 'projects'],
   ['rakamlar', 'Rakamlar', 'hash', 'numbers'],
   ['formlar', 'Gelen formlar', 'inbox', 'forms'],
+  ['sunumlar', 'Sponsor sunumları', 'present', 'sunum'],
   ['kullanicilar', 'Kullanıcılar', 'users', 'users'],
+  ['riza', 'Üye açık rızası', 'shield', 'users'],
   ['gorunum', 'Görünüm', 'palette', 'appearance'],
   ['kvkk', 'KVKK metni', 'shield', 'appearance'],
 ];
@@ -200,12 +205,13 @@ function shell(active, title, sub, content, extra = '') {
     const count = h === 'formlar' && S.counts.newForms ? `<span class="count">${S.counts.newForms}</span>` : h === 'etkinlikler' && S.counts.pending && can('publish') ? `<span class="count">${S.counts.pending}</span>` : '';
     return `<a href="#${h}" ${active === h ? 'aria-current="page"' : ''}>${ic(k, 20, active === h ? '#fff' : '#A9C2B6')}${t}${count}</a>`;
   }).join('');
+  document.title = 'Yönetim paneli – Gönül Elçileri';
   app.innerHTML = `<div class="topbar"><b>Gönül Elçileri</b><button type="button" id="mopen" aria-expanded="false" aria-controls="side">Menü</button></div>
   <div class="shell"><aside class="side" id="side">
     <a class="brand" href="#"><span class="dot">${ic('heart', 22, 'var(--pd)')}</span><span><b>Gönül Elçileri</b><small>Yönetim paneli</small></span></a>
     <nav class="nav" aria-label="Panel menüsü">${items}</nav>
     <div class="me"><div><b>${esc(S.user.name)}</b><br>${esc(ROLE_NAME(S.user.role))}</div>
-    <div class="row"><a href="/" target="_blank" rel="noopener">Siteyi aç</a><a href="#hesabim">Şifrem</a><button type="button" id="logout">Çıkış yap</button></div></div>
+    <div class="row"><a href="/" target="_blank" rel="noopener">Siteyi aç</a><a href="#hesabim">Hesabım</a><button type="button" id="logout">Çıkış yap</button></div></div>
   </aside>
   <main class="main" id="main"><div class="head"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="actions">${extra}</div></div>${content}</main></div>`;
   $('#logout').onclick = logout;
@@ -217,8 +223,10 @@ function shell(active, title, sub, content, extra = '') {
 }
 
 async function route() {
+  if (S.leave) { S.leave(); S.leave = null; }
+  window.onbeforeunload = null;
   const h = decodeURIComponent(location.hash.slice(1));
-  const [a, b] = h.split('/');
+  const [a, b, c] = h.split('/');
   try {
     if (a === '') return await viewDashboard();
     if (a === 'etkinlikler' && can('content')) return await viewEvents();
@@ -230,6 +238,9 @@ async function route() {
     if (a === 'rakamlar' && can('numbers')) return await viewNumbers();
     if (a === 'formlar' && can('forms')) return await viewForms(b);
     if (a === 'kullanicilar' && can('users')) return await viewUsers(b);
+    if (a === 'riza' && can('users')) return await viewRiza();
+    if (a === 'sunumlar' && can('sunum')) return await viewSunumlar();
+    if (a === 'sunum' && can('sunum') && b) return c === 'pdf' ? await viewSunumPdf(b) : await viewSunumEdit(b);
     if (a === 'gorunum' && can('appearance')) return await viewTheme();
     if (a === 'kvkk' && can('appearance')) return await viewKvkk();
     if (a === 'hesabim') return viewAccount();
@@ -668,28 +679,46 @@ async function viewForms(selId) {
 const PERM_HINT = {
   content: 'Etkinlik ve haber taslağı oluşturabilir', photos: 'Galeriye fotoğraf ekleyebilir', edit_own: 'Gönderdiği taslakları değiştirebilir',
   publish: 'İçerik doğrudan sitede yayınlanır; başkalarının içeriğini onaylar', projects: 'Proje metinleri, sponsor logoları ve Destek Ol ürünleri', numbers: 'Ana sayfa sayaçlarını değiştirebilir',
-  forms: 'Kurumsal ve gönüllü başvurularını görür', appearance: 'Renk temasını değiştirebilir', users: 'Hesap açıp kapatabilir, yetki verebilir',
+  forms: 'Kurumsal ve gönüllü başvurularını görür', appearance: 'Renk temasını değiştirebilir', users: 'Hesap açar, yetki ve etiket verir, açık rıza durumunu görür',
+  sunum: 'Kurumlara 3 seçenekli sponsor sunumu hazırlar ve PDF alır',
 };
 function genPass() {
   const w = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const a = crypto.getRandomValues(new Uint32Array(12));
   return [...a].map((x) => w[x % w.length]).join('').replace(/(.{4})(?!$)/g, '$1-');
 }
+let userTag = '';
+const RIZA_B = (x, cur) => {
+  if (!cur) return '<span class="hint">–</span>';
+  const c = x.consent;
+  if (c && c.current && c.action === 'accept') return `<span class="badge b-pub" title="${d8(c.at)}">Onayladı</span>`;
+  if (c && c.current && c.action === 'decline') return '<span class="badge b-off">Onaylamadı</span>';
+  if (c && c.current && c.action === 'withdraw') return '<span class="badge b-off">Geri çekti</span>';
+  return '<span class="badge b-pend">Bekliyor</span>';
+};
+const tagChips = (t) => (t || []).map((x) => `<span class="tag">${esc(x)}</span>`).join('');
 async function viewUsers(sel) {
-  const { users } = await api('/users');
+  const { users, riza } = await api('/users');
   const cur = users.find((u) => String(u.id) === String(sel));
   const isNew = !cur;
   const u = cur || { name: '', login: '', role: 'gonullu', perms: S.roles.gonullu.perms, active: true };
+  const allTags = [...new Set(users.flatMap((x) => x.tags || []))].sort((a, b) => a.localeCompare(b, 'tr'));
+  if (userTag && !allTags.includes(userTag)) userTag = '';
+  const shown = userTag ? users.filter((x) => (x.tags || []).includes(userTag)) : users;
   const counts = Object.keys(S.roles).map((r) => `${users.filter((x) => x.active && x.role === r).length} ${S.roles[r].name.toLocaleLowerCase('tr-TR')}`).join(' · ');
   shell('kullanicilar', 'Kullanıcılar ve yetkiler', 'Hesapları siz açarsınız; her gönüllünün yetkisini ayrı ayrı belirlersiniz.', `<div class="cols">
    <div class="card"><div class="head"><h2>Ekip (${users.filter((x) => x.active).length})</h2><span class="hint">${counts}</span></div>
-    <div class="scroll"><table class="stack"><thead><tr><th>AD SOYAD</th><th>E-POSTA / KULLANICI ADI</th><th>ROL</th><th>DURUM</th><th>SON GİRİŞ</th></tr></thead><tbody>
-    ${users.map((x) => `<tr class="click ${cur && cur.id === x.id ? 'sel' : ''}" data-id="${x.id}" tabindex="0"><td><b>${esc(x.name)}</b>${x.id === S.user.id ? ' <small class="hint">(siz)</small>' : ''}</td><td>${esc(x.login)}</td><td>${esc(ROLE_NAME(x.role))}</td><td>${x.active ? '<span class="badge b-pub">Aktif</span>' : '<span class="badge b-off">Pasif</span>'}</td><td>${ago(x.last_login)}</td></tr>`).join('')}
+    ${allTags.length ? `<div class="tabs" role="group" aria-label="Etikete göre süz"><button type="button" data-tag="" aria-pressed="${!userTag}">Tümü</button>${allTags.map((t) => `<button type="button" data-tag="${esc(t)}" aria-pressed="${userTag === t}">${esc(t)} (${users.filter((x) => (x.tags || []).includes(t)).length})</button>`).join('')}</div>` : ''}
+    <div class="scroll"><table class="stack"><thead><tr><th>AD SOYAD</th><th>ROL</th><th>AÇIK RIZA</th><th>DURUM</th><th>SON GİRİŞ</th></tr></thead><tbody>
+    ${shown.map((x) => `<tr class="click ${cur && cur.id === x.id ? 'sel' : ''}" data-id="${x.id}" tabindex="0"><td><b>${esc(x.name)}</b>${x.id === S.user.id ? ' <small class="hint">(siz)</small>' : ''}<br><small class="hint">${esc(x.login)}</small>${x.tags?.length ? `<div class="tags">${tagChips(x.tags)}</div>` : ''}</td><td>${esc(ROLE_NAME(x.role))}</td><td>${RIZA_B(x, riza)}</td><td>${x.active ? '<span class="badge b-pub">Aktif</span>' : '<span class="badge b-off">Pasif</span>'}</td><td>${ago(x.last_login)}</td></tr>`).join('')}
     </tbody></table></div>
     ${isNew ? '' : `<a class="btn line" href="#kullanicilar" style="align-self:flex-start">${ic('plus', 18)}Yeni kullanıcı</a>`}</div>
    <form class="card" id="uf" novalidate style="position:sticky;top:20px"><h2>${isNew ? 'Yeni kullanıcı' : esc(u.name)}</h2>
     <label class="field"><span>Ad soyad</span><input type="text" name="name" value="${esc(u.name)}" maxlength="80" required></label>
     <label class="field"><span>E-posta veya kullanıcı adı</span><input type="text" name="login" value="${esc(u.login)}" maxlength="120" autocomplete="off" required><small>Giriş yaparken bunu yazacak.</small></label>
+    <label class="field"><span>Etiketler</span><input type="text" name="tags" value="${esc((u.tags || []).join(', '))}" maxlength="400" autocomplete="off" placeholder="Örn. editör, kameraman"><small>Virgülle ayırın. Yalnızca panelde, kullanıcı yönetimi yetkisi olanlara görünür; sitede hiçbir yerde yayınlanmaz.</small>
+     ${allTags.length ? `<span class="tags">${allTags.map((t) => `<button type="button" class="tag add" data-addtag="${esc(t)}">+ ${esc(t)}</button>`).join('')}</span>` : ''}</label>
+    ${!isNew && riza ? `<div class="field"><span class="lbl">Açık rıza</span><span>${RIZA_B(u, riza)} ${u.consent ? `<small class="hint">${u.consent.current ? '' : 'eski sürüm · '}${d8(u.consent.at)}</small>` : ''}</span></div>` : ''}
     ${isNew ? `<label class="field"><span>Geçici şifre</span><span class="colorrow"><input type="text" name="password" autocomplete="off" minlength="8" required><button class="btn line sm" type="button" id="gen">Oluştur</button></span><small>Kişiye güvenli bir yoldan iletin.</small></label>
     <label class="check"><input type="checkbox" name="must_change" checked><span>İlk girişte şifresini değiştirsin</span></label>` : ''}
     <label class="field"><span>Rol</span><select name="role">${Object.entries(S.roles).map(([k, r]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${r.name}</option>`).join('')}</select><small>Rol seçince yetkiler hazır gelir; aşağıdan tek tek değiştirebilirsiniz.</small></label>
@@ -699,7 +728,13 @@ async function viewUsers(sel) {
     <div id="resetbox"></div>
    </form></div>`);
   $$('tr.click').forEach((tr) => { const go = () => (location.hash = 'kullanicilar/' + tr.dataset.id); tr.onclick = go; tr.onkeydown = (e) => e.key === 'Enter' && go(); });
+  $$('[data-tag]').forEach((b) => (b.onclick = () => { userTag = b.dataset.tag; viewUsers(sel); }));
   const f = $('#uf');
+  $$('[data-addtag]', f).forEach((b) => (b.onclick = () => {
+    const cur = f.tags.value.split(',').map((x) => x.trim()).filter(Boolean);
+    if (!cur.includes(b.dataset.addtag)) cur.push(b.dataset.addtag);
+    f.tags.value = cur.join(', ');
+  }));
   f.role.onchange = () => { const ps = S.roles[f.role.value].perms; $$('[data-perm]', f).forEach((c) => (c.checked = ps.includes(c.dataset.perm))); };
   if ($('#gen')) $('#gen').onclick = () => { f.password.value = genPass(); f.password.select(); };
   if ($('#reset')) $('#reset').onclick = () => {
@@ -758,9 +793,470 @@ async function viewTheme() {
 
 // ---------- hesabım ----------
 function viewAccount() {
-  shell('hesabim', 'Şifremi değiştir', `${esc(S.user.name)} · ${esc(S.user.login)}`, `<form class="card" id="af" novalidate style="max-width:520px"><div class="msg"></div>${passwordFields()}<div class="actions"><button class="btn" type="submit">Şifremi değiştir</button></div><p class="hint" style="margin:0">Değiştirince diğer cihazlardaki oturumlarınız kapanır.</p></form>`);
+  const c = S.user.consent;
+  const ok = c?.last && c.last.action === 'accept' && c.last.version === c.version;
+  shell('hesabim', 'Hesabım', `${esc(S.user.name)} · ${esc(S.user.login)}`, `<form class="card" id="af" novalidate style="max-width:520px"><h2>Şifremi değiştir</h2><div class="msg"></div>${passwordFields()}<div class="actions"><button class="btn" type="submit">Şifremi değiştir</button></div><p class="hint" style="margin:0">Değiştirince diğer cihazlardaki oturumlarınız kapanır.</p></form>
+   ${c?.version ? `<div class="card" style="max-width:520px"><h2>Açık rıza beyanı</h2><p style="margin:0">${ok ? `Güncel metni <b>${d8(c.last.at)}</b> tarihinde onayladınız.` : 'Güncel metin için onay kaydınız yok.'}</p>
+    <div class="actions"><button class="btn line sm" type="button" id="rview">${ic('eye', 16)} Metni gör</button>${ok ? '<button class="btn danger sm" type="button" id="rwd">Rızamı geri çek</button>' : ''}</div><div id="rbox"></div></div>` : ''}`);
+  if ($('#rview')) $('#rview').onclick = () => busy($('#rview'), async () => { const r = await api('/riza'); $('#rbox').innerHTML = `<div class="ctext" style="background:var(--bg);border-radius:14px;padding:18px">${md(r.text)}</div>`; });
+  if ($('#rwd')) $('#rwd').onclick = () => busy($('#rwd'), async () => {
+    if (!confirm('Açık rızanızı geri çekerseniz yönetim paneline erişiminiz durur ve durum yöneticilere görünür. Geri çekme, bu tarihe kadar yapılmış kullanımları etkilemez. Devam edilsin mi?')) return;
+    const r = await api('/riza', { method: 'POST', body: { action: 'geri' } });
+    S.user.consent = r.consent; toast('Rızanız geri çekildi.'); boot();
+  });
   const f = $('#af');
   f.onsubmit = (e) => { e.preventDefault(); savePassword(f, () => { f.reset(); showErr(f, ''); }); };
+}
+
+// ---------- basit metin biçimi (açık rıza metni) ----------
+function md(text) {
+  const out = [];
+  let cur = null;
+  const flush = () => {
+    if (!cur) return;
+    const it = cur.items;
+    if (cur.t === 'box') out.push(`<div class="mdbox">${it.map((x) => `<p>${x}</p>`).join('')}</div>`);
+    else out.push(`<${cur.t}>${it.map((x) => `<li>${x}</li>`).join('')}</${cur.t}>`);
+    cur = null;
+  };
+  const push = (t, x) => { if (!cur || cur.t !== t) { flush(); cur = { t, items: [] }; } cur.items.push(x); };
+  for (const raw of String(text || '').split('\n')) {
+    const l = raw.trim();
+    if (!l) { flush(); continue; }
+    if (l.startsWith('- ')) push('ul', esc(l.slice(2)));
+    else if (/^([a-zçğıöşü]\)|\d{1,2}[.)])\s/i.test(l)) push('ol', esc(l));
+    else if (l.startsWith('> ')) push('box', esc(l.slice(2)));
+    else {
+      flush();
+      if (l.startsWith('## ')) out.push(`<h3>${esc(l.slice(3))}</h3>`);
+      else if (l.startsWith('# ')) out.push(`<h2>${esc(l.slice(2))}</h2>`);
+      else out.push(`<p>${esc(l)}</p>`);
+    }
+  }
+  flush();
+  return `<div class="md">${out.join('')}</div>`;
+}
+
+// ---------- açık rıza: onay ekranı ----------
+async function viewConsent() {
+  const r = await api('/riza');
+  const last = r.consent?.last;
+  const why = !last ? 'Panele devam etmeden önce lütfen aşağıdaki metni okuyun ve onaylayın.'
+    : last.action === 'withdraw' ? 'Açık rızanızı geri çektiniz. Panele yeniden erişmek için metni onaylamanız gerekir.'
+    : last.action === 'decline' && last.version === r.version ? 'Bu metni daha önce onaylamadınız. Panele erişmek için onayınız gerekiyor.'
+    : 'Açık rıza metni güncellendi. Devam etmek için güncel metni okuyup onaylayın.';
+  app.innerHTML = `<div class="consent"><div class="chead"><a class="brand" href="/" style="padding:0"><span class="dot" style="background:var(--p)">${ic('heart', 22, '#fff')}</span><span><b style="color:var(--ink)">Gönül Elçileri</b><small style="color:var(--mu)">Yönetim paneli · ${esc(S.user.name)}</small></span></a></div>
+   <div class="card cbox"><div class="hint noprint" style="font-size:15px">${why}</div>
+    <div class="ctext" tabindex="0" aria-label="Açık rıza metni">${md(r.text)}</div>
+    <div class="noprint" style="display:flex;flex-direction:column;gap:14px">
+     <label class="check"><input type="checkbox" id="cok"><span>Metni okudum ve anladım; kendi özgür irademle açık rıza veriyorum.</span></label>
+     <div class="actions"><button class="btn" type="button" id="cyes" disabled>Onaylıyorum</button><button class="btn line" type="button" id="cpr">Yazdır / PDF</button><button class="btn ghost" type="button" id="cno">Onaylamıyorum</button><button class="btn ghost" type="button" id="clo">Çıkış yap</button></div>
+     <p class="hint" style="margin:0">Onayınız tarih ve saatiyle kaydedilir. Rızanızı dilediğiniz zaman “Hesabım” sayfasından geri çekebilirsiniz.</p>
+    </div></div></div>`;
+  $('#cok').onchange = (e) => { $('#cyes').disabled = !e.target.checked; };
+  $('#cpr').onclick = () => window.print();
+  $('#clo').onclick = logout;
+  $('#cyes').onclick = () => busy($('#cyes'), async () => {
+    const x = await api('/riza', { method: 'POST', body: { action: 'kabul', version: r.version } });
+    S.user.consent = x.consent; toast('Teşekkürler, onayınız kaydedildi.'); location.hash = ''; boot();
+  });
+  $('#cno').onclick = () => busy($('#cno'), async () => {
+    if (!confirm('Onaylamazsanız yönetim paneline erişemezsiniz. Gönüllülüğünüzle ilgili sorularınız için koordinatörünüzle görüşebilirsiniz. Devam edilsin mi?')) return;
+    await api('/riza', { method: 'POST', body: { action: 'red' } });
+    app.innerHTML = `<div class="consent"><div class="card cbox"><h2>Kaydedildi</h2><p style="margin:0">Metni onaylamadığınızı kaydettik. Fikrinizi değiştirirseniz yeniden giriş yaptığınızda metni onaylayabilirsiniz.</p><div class="actions"><button class="btn" type="button" id="clo2">Çıkış yap</button></div></div></div>`;
+    $('#clo2').onclick = logout;
+  });
+}
+
+// ---------- açık rıza: yönetim ----------
+async function viewRiza() {
+  const d = await api('/riza/yonetim');
+  const st = d.stats;
+  shell('riza', 'Üye açık rıza beyanı', 'Panel kullanıcıları bu metni girişte okuyup onaylar. Metni değiştirip yeniden yayınlarsanız herkesten yeniden onay istenir.', `<div class="cols">
+   <form class="card" id="rf" novalidate>
+    ${d.isDefault ? `<div class="warn"><b>Hukuk kontrolü:</b> Bu metin hukukçularınızın Anı Elinde Tutanlar için hazırladığı formdan aktarıldı; yalnızca “Veri Sorumlusu”, gönüllülük kutusu ve başvuru bölümü Gönül Elçileri’ne göre uyarlandı. Yayınlamadan önce hukuk ekibinize onaylatın ve <b>[e-posta adresi]</b> yerine derneğin e-postasını yazın.</div>` : ''}
+    <p class="hint" style="margin:0">Biçim: <b># </b> başlık, <b>## </b> ara başlık, <b>- </b> madde, <b>a) </b> / <b>1. </b> sıralı madde, <b>&gt; </b> kutu içi metin, boş satır yeni paragraf.</p>
+    <label class="field"><span>Metin</span><textarea name="text" rows="24" style="font-family:ui-monospace,monospace;font-size:13px">${esc(d.draft)}</textarea></label>
+    <div class="actions"><button class="btn" type="submit">Yayınla ve onaya sun</button><button class="btn line" type="button" id="rsave">Taslak olarak kaydet</button><button class="btn ghost" type="button" id="rprev">${ic('eye', 16)} Önizle</button><button class="btn ghost" type="button" id="rreset">Varsayılan metne dön</button></div>
+    ${d.updated ? `<span class="hint">Son kayıt: ${d8(d.updated.at)} · ${esc(d.updated.by)}</span>` : ''}
+    <div id="rpv"></div>
+   </form>
+   <div class="card" style="position:sticky;top:20px"><h2>Durum</h2>
+    ${d.current ? `<p style="margin:0">Onaya sunulan sürüm: <b>${esc(d.current)}</b></p>
+     <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">${[[st.accepted, 'onayladı', 'var(--p)'], [st.waiting, 'bekliyor', 'var(--warn)'], [st.declined, 'onaylamadı', 'var(--err)']].map(([n, l, c]) => `<div style="background:var(--bg);border-radius:14px;padding:14px"><b style="font:800 26px 'Plus Jakarta Sans',sans-serif;color:${c}">${n}</b><br><span class="hint">${l}</span></div>`).join('')}</div>
+     <a href="#kullanicilar">Kişi kişi görmek için Kullanıcılar sayfası</a>
+     <button class="btn danger sm" type="button" id="rstop" style="align-self:flex-start">Onay istemeyi durdur</button>`
+    : `<p style="margin:0">Şu an onaya sunulmuş metin yok; kullanıcılardan onay istenmiyor.</p>`}
+    ${d.versions.length ? `<h3>Yayınlanan sürümler</h3><ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px">${d.versions.map((v) => `<li><code>${esc(v.version)}</code> · ${d8(v.published_at)} · ${esc(v.by || '')}${v.version === d.current ? ' <span class="badge b-pub">Yayında</span>' : ''}</li>`).join('')}</ul><p class="hint" style="margin:0">Her onay, hangi sürümün onaylandığıyla birlikte saklanır.</p>` : ''}
+   </div></div>`);
+  const f = $('#rf');
+  const save = (publish, btn) => busy(btn, async () => {
+    if (publish && !confirm('Bu metin yayınlanınca tüm kullanıcılardan (siz dahil) onay istenecek; onaylamayan panele erişemez. Devam edilsin mi?')) return;
+    await api('/riza/yonetim', { method: 'PUT', body: { text: f.text.value, publish } });
+    toast(publish ? 'Yayınlandı. Kullanıcılar girişte metni onaylayacak.' : 'Taslak kaydedildi.');
+    if (publish) { const me = await api('/me'); S.user = me.user; if (S.user.consent?.needed) return boot(); }
+    viewRiza();
+  });
+  f.onsubmit = (e) => { e.preventDefault(); save(true, $('button[type=submit]', f)); };
+  $('#rsave').onclick = () => save(false, $('#rsave'));
+  $('#rprev').onclick = () => { $('#rpv').innerHTML = `<div class="card ctext" style="background:var(--bg)">${md(f.text.value)}</div>`; $('#rpv').scrollIntoView({ behavior: 'smooth' }); };
+  $('#rreset').onclick = () => { if (confirm('Kutudaki metin varsayılan metinle değiştirilsin mi? (Kaydedene kadar hiçbir şey değişmez.)')) f.text.value = d.defaults; };
+  if ($('#rstop')) $('#rstop').onclick = () => busy($('#rstop'), async () => {
+    if (!confirm('Onay istemek durdurulsun mu? Verilen onaylar silinmez.')) return;
+    await api('/riza/yonetim/durdur', { method: 'POST', body: {} }); toast('Onay isteme durduruldu.'); viewRiza();
+  });
+}
+
+// ---------- sponsor sunumları ----------
+const TR_AY = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const ayYil = () => { const d = new Date(); return `${TR_AY[d.getMonth()]} ${d.getFullYear()}`; };
+function parseAmt(v) {
+  if (v === null || v === undefined) return null;
+  let s = String(v).replace(/[^\d.,-]/g, '');
+  if (!/\d/.test(s)) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : null;
+}
+const fmtTL = (n) => (n === null || n === undefined || !Number.isFinite(n) ? '' : n.toLocaleString('tr-TR', { maximumFractionDigits: 2 }) + ' TL');
+function calcAmt(calc) {
+  const m = String(calc || '').match(/([\d][\d.,]*)[^\d×x*]*[×x*]\s*([\d][\d.,]*)/i);
+  if (!m) return null;
+  const a = parseAmt(m[1]), b = parseAmt(m[2]);
+  return a !== null && b !== null ? a * b : null;
+}
+const lineAmt = (l) => { const a = parseAmt(l.amount); return a !== null ? a : calcAmt(l.calc); };
+function optTotal(o) {
+  const t = parseAmt(o.total);
+  if (t !== null) return t;
+  const v = (o.lines || []).map(lineAmt).filter((x) => x !== null);
+  return v.length ? v.reduce((a, b) => a + b, 0) : null;
+}
+const GEN = { A: "A'nın", B: "B'nin", C: "C'nin" };
+const safeImg = (u) => (/^(\/[\w./-]+|https:\/\/[\w./%?=&-]+)$/.test(String(u || '')) ? u : '');
+const newOpt = (letter, label, rec) => ({ letter, label, project: '', sdg: '', title: '', bullets: '', duration: '', photo: '', recommended: rec, lines: [{ name: '', calc: '', amount: '' }, { name: '', calc: '', amount: '' }, { name: '', calc: '', amount: '' }], total: '', budgetSlide: rec });
+
+function sunumDefault(nums) {
+  const st = (nums || []).filter((n) => n.value).slice(0, 4).map((n) => ({ value: n.value, label: n.label }));
+  while (st.length < 4) st.push({ value: '', label: '' });
+  const rows = (l, auto) => (auto ? { label: l, auto } : { label: l, v: ['', '', ''] });
+  return {
+    title: '', company: '', date: ayYil(), footer: 'Tahmini bütçeler',
+    cover: { on: true, kicker: 'Sosyal etki önerisi', title: '', text: 'Çocuklar, gençler ve gelecek için: sizin desteğiniz, bizim gönüllülerimiz.', byline: '', photo: '' },
+    hook: { on: true, kicker: 'Sizin hedefiniz, bizim sahamız', quote: '', stat: '', unit: 'saat gönüllülük', text: '' },
+    listen: { on: true, title: 'Sizi dinledik', items: [{ kicker: 'Raporunuzdan', title: '', text: '' }, { kicker: 'Stratejinizden', title: '', text: '' }, { kicker: 'Ürününüzden', title: '', text: '' }] },
+    about: { on: true, title: 'Biz kimiz?', text: 'Kocaeli Üniversitesi çatısında, 2012’den beri sahada olan bir gençlik gönüllülüğü yapısı: Gönül Elçileri ve Anı Elinde Tutanlar.', stats: st, partners: 'Birlikte çalıştıklarımız: Kocaeli Üniversitesi · Kocaeli Büyükşehir Belediyesi · Türk Kızılay · Gençlik ve Spor Bakanlığı', photo: '' },
+    options: [newOpt('A', 'Başlangıç', false), newOpt('B', 'Dönemlik', true), newOpt('C', 'Yıllık ana ortaklık', false)],
+    compare: { on: true, title: 'Üç seçenek yan yana', rows: [rows('Süre', 'duration'), rows('Doğrudan ulaşılan'), rows('Şirket temsili'), rows('İçerik'), rows('Rapor'), rows('Görünürlük'), rows('Tahmini bütçe', 'total'), rows('Birim maliyet')] },
+    budgetNote: 'Tahmini rakamlardır, tedarikçi teklifleriyle netleşir. Bağış veya sponsorluğun vergi durumu mali müşavirle belirlenir.',
+    deliver: { on: true, title: 'Her seçenekte ne alırsınız?', items: [
+      { title: 'Etki raporu', text: 'Hedef ve gerçekleşen rakamlar, hikâye, fotoğraflar. Sürdürülebilirlik raporunuza hazır metin.' },
+      { title: 'İçerik paketi', text: 'Profesyonel fotoğraf, Reels ve ortak paylaşımlar; kendi hesaplarınızda kullanım hakkı.' },
+      { title: 'BM amaçları eşleştirmesi', text: 'Her faaliyet ilgili Sürdürülebilir Kalkınma Amaçlarıyla eşleştirilir ve raporlanır.' },
+      { title: 'Temsil anları', text: 'Açılış, teslim ve kapanışta yetkilileriniz; çekimler sizin kullanımınıza. Çalışan katılımı isteğe bağlı.' }] },
+    timeline: { on: true, title: '', steps: [
+      { when: '', title: 'Karar', text: 'Seçenek ve bütçe onayı, protokol.', hl: false },
+      { when: '', title: 'Hazırlık', text: 'Plan, malzeme, çalışan kayıtları.', hl: false },
+      { when: '', title: 'Saha', text: 'Etkinlikler; açılış ve kapanışta yetkilileriniz.', hl: true },
+      { when: '', title: 'Etki raporu', text: 'Rapor, film ve ortak paylaşım.', hl: false }], note: '' },
+    closing: { on: true, kicker: 'Sıradaki adım', title: '', question: 'Hangisiyle başlayalım?', contact: `${S.user.name} · [e-posta] · [telefon] · gonulelciler.org`, photo: '' },
+  };
+}
+
+// Slaytlar: 1440×810 HTML; önizleme ölçeklenir, PDF'te birebir basılır
+function sunumSlides(D) {
+  const out = [];
+  const co = D.company || 'Kurumunuz';
+  const opts = D.options || [];
+  const rec = opts.find((o) => o.recommended);
+  const p = (t, cls = 'sl-p') => (t ? `<p class="${cls}">${esc(t)}</p>` : '');
+  let n = 0;
+  const add = (sec, cls, inner, photo) => {
+    n++;
+    const ph = safeImg(photo);
+    const foot = sec === 'cover' ? '' : `<div class="sl-foot">Gönül Elçileri × ${esc(co)}${D.footer ? ' · ' + esc(D.footer) : ''} · ${n}</div>`;
+    out.push(`<section class="sl ${cls}${ph ? ' has-ph' : ''}" data-sec="${sec}"><div class="sl-in">${inner}${foot}</div>${ph ? `<div class="sl-ph" style="background-image:url('${ph}')"></div>` : ''}</section>`);
+  };
+  const c = D.cover || {};
+  if (c.on !== false) add('cover', 'dark cover', `${c.kicker ? `<span class="pill">${esc(c.kicker)}</span>` : ''}<h1>${esc(c.title || `${co} için 3 sosyal etki önerisi`)}</h1>${p(c.text)}<div class="sl-by">${esc(c.byline || `Gönül Elçileri × Anı Elinde Tutanlar · ${D.date || ''}`)}</div>`, c.photo);
+  const h = D.hook || {};
+  if (h.on !== false) add('hook', 'dark hook', `${h.kicker ? `<div class="sl-k">${esc(h.kicker)}</div>` : ''}${h.quote ? `<h2>${esc(h.quote)}</h2>` : ''}<div class="hk">${h.stat ? `<b class="big">${esc(h.stat)}</b>` : ''}<div>${h.unit ? `<b class="unit">${esc(h.unit)}</b>` : ''}${p(h.text)}</div></div>`);
+  const L = D.listen || {};
+  if (L.on !== false) add('listen', '', `<h2>${esc(L.title || 'Sizi dinledik')}</h2><div class="sl-cards">${(L.items || []).filter((x) => x.title || x.text).map((x) => `<div class="sl-card">${x.kicker ? `<div class="sl-k sm">${esc(x.kicker)}</div>` : ''}<b>${esc(x.title)}</b>${p(x.text)}</div>`).join('')}</div>`);
+  const A = D.about || {};
+  if (A.on !== false) add('about', 'white about', `<h2>${esc(A.title || 'Biz kimiz?')}</h2>${p(A.text)}<div class="sl-stats">${(A.stats || []).filter((s) => s.value || s.label).map((s) => `<div><b>${esc(s.value)}</b><span>${esc(s.label)}</span></div>`).join('')}</div>${p(A.partners, 'sl-small')}`, A.photo);
+  opts.forEach((o, i) => {
+    const bl = String(o.bullets || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    const tot = optTotal(o);
+    add('opt' + i, 'option', `<div class="sl-tags"><span class="tg dk">${esc(o.letter)} · ${esc(o.label || '')}</span>${o.recommended ? '<span class="tg ac">Önerilen</span>' : ''}${o.sdg ? `<span class="tg pe">${esc(o.sdg)}</span>` : ''}</div>
+      <h2>${esc(o.title || `Seçenek ${o.letter}`)}</h2>${bl.length ? `<ul class="sl-ul">${bl.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${tot !== null ? `<div class="sl-tot"><span>Tahmini bütçe</span><b>${fmtTL(tot)}</b></div>` : ''}`, o.photo);
+  });
+  const C = D.compare || {};
+  if (C.on !== false && opts.length) {
+    const val = (r, o, i) => (r.auto === 'duration' ? o.duration : r.auto === 'total' ? fmtTL(optTotal(o)) : (r.v || [])[i]) || '';
+    add('compare', 'white', `<h2>${esc(C.title || 'Üç seçenek yan yana')}</h2><table class="sl-tb"><thead><tr><th></th>${opts.map((o) => `<th class="${o.recommended ? 'rec' : ''}">${esc(o.letter)} · ${esc(o.recommended ? 'Önerilen' : o.label)}</th>`).join('')}</tr></thead>
+      <tbody>${(C.rows || []).filter((r) => r.label).map((r) => `<tr><td class="lab">${esc(r.label)}</td>${opts.map((o, i) => `<td class="${o.recommended ? 'rec' : ''}">${esc(val(r, o, i))}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+  }
+  opts.forEach((o, i) => {
+    const lines = (o.lines || []).filter((l) => l.name || l.amount || l.calc);
+    if (!o.budgetSlide || !lines.length) return;
+    add('bud' + i, 'white', `<div class="sl-row"><h2>Seçenek ${esc(GEN[o.letter] || o.letter)} bütçesi</h2>${o.recommended ? '<span class="tg ac">Önerilen</span>' : ''}</div>
+      <table class="sl-tb ${lines.length > 9 ? 'dense' : ''}"><thead><tr><th>Kalem</th><th>Hesap</th><th class="num">Tutar</th></tr></thead><tbody>
+      ${lines.map((l) => `<tr><td class="lab">${esc(l.name)}</td><td>${esc(l.calc)}</td><td class="num">${esc(fmtTL(lineAmt(l)))}</td></tr>`).join('')}
+      <tr class="sum"><td class="lab">Toplam</td><td></td><td class="num rec">${esc(fmtTL(optTotal(o)))}</td></tr></tbody></table>${p(D.budgetNote, 'sl-small')}`);
+  });
+  const V = D.deliver || {};
+  if (V.on !== false) add('deliver', 'white', `<h2>${esc(V.title || 'Her seçenekte ne alırsınız?')}</h2><div class="sl-grid2">${(V.items || []).filter((x) => x.title || x.text).map((x) => `<div class="sl-card soft"><b>${esc(x.title)}</b>${p(x.text)}</div>`).join('')}</div>`);
+  const T = D.timeline || {};
+  const steps = (T.steps || []).filter((s) => s.title || s.when || s.text);
+  if (T.on !== false && steps.length) add('timeline', '', `<h2>${esc(T.title || (rec ? `Seçenek ${rec.letter} ile takvim` : 'Takvim'))}</h2><div class="sl-steps" style="grid-template-columns:repeat(${steps.length},minmax(0,1fr))">${steps.map((s) => `<div class="sl-card ${s.hl ? 'hl' : ''}">${s.when ? `<div class="sl-k sm">${esc(s.when)}</div>` : ''}<b>${esc(s.title)}</b>${p(s.text)}</div>`).join('')}</div>${T.note ? `<p class="sl-note">${esc(T.note)}</p>` : ''}`);
+  const K = D.closing || {};
+  if (K.on !== false) add('closing', 'dark closing', `${K.kicker ? `<div class="sl-k">${esc(K.kicker)}</div>` : ''}<h2>${esc(K.title || 'Etkinin sonraki bölümünü birlikte yazalım.')}</h2>${K.question ? `<b class="q">${esc(K.question)}</b>` : ''}
+    <div class="chips">${opts.map((o) => `<span class="ch ${o.recommended ? 'rec' : ''}">${esc(o.letter)} · ${esc(o.duration || o.label)}</span>`).join('')}</div>${p(K.contact, 'sl-small')}`, K.photo);
+  return out;
+}
+
+function fitSlides(root) {
+  for (const f of $$('.sfit', root)) {
+    const w = f.clientWidth;
+    if (!w) continue;
+    f.style.height = (w * 810) / 1440 + 'px';
+    const s = f.firstElementChild;
+    if (s) s.style.transform = `scale(${w / 1440})`;
+  }
+}
+let fitObs = null;
+function watchFit(root) {
+  if (fitObs) fitObs.disconnect();
+  fitObs = new ResizeObserver(() => fitSlides(root));
+  fitObs.observe(root);
+  fitSlides(root);
+}
+
+async function viewSunumlar() {
+  const { presentations } = await api('/presentations');
+  shell('sunumlar', 'Sponsor sunumları', 'Kuruma özel 3 seçenekli sunum hazırlayın; tüm metinler ve tutarlar elle değiştirilebilir, PDF olarak alınır.', `<div class="card">
+    ${presentations.length ? `<div class="scroll"><table class="stack"><thead><tr><th>SUNUM</th><th>KURUM</th><th>SON DEĞİŞİKLİK</th><th></th></tr></thead><tbody>
+    ${presentations.map((x) => `<tr><td><a href="#sunum/${x.id}"><b>${esc(x.title)}</b></a><br><small class="hint">${esc(x.author_name || '')} · ${d8(x.created_at)}</small></td><td>${esc(x.company || '–')}</td><td>${ago(x.updated_at)}${x.updated_by ? `<br><small class="hint">${esc(x.updated_by)}</small>` : ''}</td>
+      <td><div class="actions" style="justify-content:flex-end"><a class="btn line sm" href="#sunum/${x.id}">Düzenle</a><a class="btn line sm" href="#sunum/${x.id}/pdf">PDF</a><button class="btn ghost sm" type="button" data-copy="${x.id}">Kopyala</button><button class="btn ghost sm" type="button" data-del="${x.id}" style="color:var(--err)">Sil</button></div></td></tr>`).join('')}
+    </tbody></table></div>` : `<div class="empty">Henüz sunum yok. İlk sunumu oluşturun; projelerinizden seçerek 3 seçenek hazırlayacaksınız.</div>`}</div>`,
+  `<button class="btn" type="button" id="snew">${ic('plus', 18, '#fff')}Yeni sunum</button>`);
+  $('#snew').onclick = () => busy($('#snew'), async () => {
+    const nums = (await api('/numbers')).numbers;
+    const r = await api('/presentations', { method: 'POST', body: { title: 'Yeni sunum', data: sunumDefault(nums) } });
+    location.hash = 'sunum/' + r.id;
+  });
+  $$('[data-copy]').forEach((b) => (b.onclick = () => busy(b, async () => {
+    const { presentation: x } = await api('/presentations/' + b.dataset.copy);
+    const r = await api('/presentations', { method: 'POST', body: { title: x.title + ' (kopya)', data: { ...x.data, title: x.title + ' (kopya)' } } });
+    toast('Kopyalandı.'); location.hash = 'sunum/' + r.id;
+  })));
+  $$('[data-del]').forEach((b) => (b.onclick = () => busy(b, async () => {
+    if (!confirm('Bu sunum kalıcı olarak silinsin mi?')) return;
+    await api('/presentations/' + b.dataset.del, { method: 'DELETE' }); toast('Silindi.'); viewSunumlar();
+  })));
+}
+
+// düzenleyici
+const getPath = (o, k) => k.split('.').reduce((a, x) => (a == null ? a : a[x]), o);
+function setPath(o, k, v) {
+  const ks = k.split('.'); let a = o;
+  for (let i = 0; i < ks.length - 1; i++) { if (a[ks[i]] == null) a[ks[i]] = /^\d+$/.test(ks[i + 1]) ? [] : {}; a = a[ks[i]]; }
+  a[ks[ks.length - 1]] = v;
+}
+
+async function viewSunumEdit(id) {
+  const [{ presentation: P }, projectsList] = await Promise.all([api('/presentations/' + id), projects()]);
+  const D = P.data && P.data.options ? P.data : sunumDefault([]);
+  if (!D.title) D.title = P.title;
+  let gallery = null;
+  shell('sunumlar', esc(D.title || 'Sunum'), `<span id="sst" class="hint">Değişiklikler kendiliğinden kaydedilir.</span>`, `<div class="sed"><div id="sform" class="sform"></div><div class="sprev" id="sprev" aria-label="Slayt önizlemesi"></div></div>`,
+    `<a class="btn line" href="#sunumlar">Tüm sunumlar</a><a class="btn" href="#sunum/${id}/pdf">PDF al</a>`);
+
+  // kaydetme
+  let saveT = null, renderT = null, saving = false, again = false;
+  const st = (t, bad) => { const e = $('#sst'); if (e) { e.textContent = t; e.style.color = bad ? 'var(--err)' : ''; } };
+  async function saveNow() {
+    clearTimeout(saveT); saveT = null;
+    if (saving) { again = true; return; }
+    saving = true; st('Kaydediliyor…');
+    try { await api('/presentations/' + id, { method: 'PUT', body: { title: D.title, data: D } }); st('Kaydedildi · ' + new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })); }
+    catch (e) { st('Kaydedilemedi: ' + e.message, true); }
+    saving = false;
+    if (again) { again = false; saveNow(); }
+  }
+  const changed = () => {
+    st('Kaydedilmemiş değişiklik var…');
+    clearTimeout(saveT); saveT = setTimeout(saveNow, 1200);
+    clearTimeout(renderT); renderT = setTimeout(drawPreview, 250);
+  };
+  S.leave = () => { if (saveT) saveNow(); };
+  window.onbeforeunload = () => (saveT || saving ? true : undefined);
+
+  function drawPreview() {
+    const pv = $('#sprev');
+    if (!pv) return;
+    pv.innerHTML = `<p class="hint" style="margin:0">Önizleme · bir slayta tıklayınca ilgili bölüm açılır</p>` + sunumSlides(D).map((s) => `<div class="sfit" tabindex="0">${s}</div>`).join('');
+    watchFit(pv);
+    $$('.sfit', pv).forEach((f) => (f.onclick = () => {
+      const sec = f.firstElementChild?.dataset.sec || '';
+      const key = sec.replace(/^(opt|bud)(\d)$/, 'opt$2');
+      const d = $(`details[data-sec="${key}"]`) || $(`details[data-sec="${sec}"]`);
+      if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    }));
+  }
+
+  // alan üreticileri
+  const v = (k) => esc(getPath(D, k) ?? '');
+  const inp = (k, label, ph = '', hint = '') => `<label class="field"><span>${label}</span><input type="text" data-k="${k}" value="${v(k)}" placeholder="${esc(ph)}">${hint ? `<small>${hint}</small>` : ''}</label>`;
+  const area = (k, label, rows = 3, ph = '', hint = '') => `<label class="field"><span>${label}</span><textarea data-k="${k}" rows="${rows}" placeholder="${esc(ph)}">${v(k)}</textarea>${hint ? `<small>${hint}</small>` : ''}</label>`;
+  const onOff = (k) => `<label class="check"><input type="checkbox" data-k="${k}" ${getPath(D, k) !== false ? 'checked' : ''}><span>Bu slayt sunumda yer alsın</span></label>`;
+  const photo = (k, extra = '') => {
+    const u = safeImg(getPath(D, k));
+    return `<div class="field"><span class="lbl">Fotoğraf</span><div class="pf"><div class="pfi">${u ? `<img src="${esc(u)}" alt="">` : '<span class="hint">Fotoğraf yok · slayt tam genişlik olur</span>'}</div>
+      <div class="actions"><label class="btn line sm" style="cursor:pointer">Yükle<input type="file" accept="image/*" data-up="${k}" hidden></label><button class="btn ghost sm" type="button" data-gal="${k}">Fotoğraflardan seç</button>${extra}${u ? `<button class="btn ghost sm" type="button" data-clr="${k}">Kaldır</button>` : ''}</div>
+      <div class="galbox" data-for="${k}"></div><small class="hint">Çocukların yüzü tanınmayacak fotoğraflar seçin.</small></div></div>`;
+  };
+  const sec = (key, title, inner, open) => `<details class="card ssec" data-sec="${key}" ${open ? 'open' : ''}><summary><b>${title}</b></summary><div class="ssin">${inner}</div></details>`;
+
+  function optForm(o, i) {
+    const lines = o.lines || (o.lines = []);
+    const tot = optTotal(o), sum = lines.map(lineAmt).filter((x) => x !== null).reduce((a, b) => a + b, 0);
+    return `<div class="row2"><label class="field"><span>Proje</span><select data-proj="${i}"><option value="">— Proje seçin —</option>${projectsList.map((p) => `<option value="${esc(p.slug)}" ${o.project === p.slug ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><small>Seçince başlık, SKA, maddeler ve fotoğraf projeden dolar; sonra istediğiniz gibi değiştirin.</small></label>
+       ${inp(`options.${i}.label`, 'Seçenek etiketi', 'Örn. Başlangıç')}</div>
+     <label class="check"><input type="radio" name="srec" value="${i}" ${o.recommended ? 'checked' : ''}><span>Önerilen seçenek bu</span></label>
+     ${inp(`options.${i}.title`, 'Başlık', 'Örn. Bir Kalem Bir Tebessüm × Kurum Kolileri')}
+     <div class="row2">${inp(`options.${i}.sdg`, 'SKA etiketi', 'Örn. SKA 4 · 12')}${inp(`options.${i}.duration`, 'Süre', 'Örn. 14 hafta', 'Karşılaştırma tablosunda ve kapanışta görünür.')}</div>
+     ${area(`options.${i}.bullets`, 'Maddeler (her satır bir madde)', 5)}
+     ${photo(`options.${i}.photo`, o.project ? `<button class="btn ghost sm" type="button" data-pcov="${i}">Proje kapağı</button>` : '')}
+     <div class="field"><span class="lbl">Bütçe kalemleri</span>
+      <div class="blines">${lines.map((l, j) => `<div class="bl"><input type="text" data-k="options.${i}.lines.${j}.name" value="${esc(l.name)}" placeholder="Kalem" aria-label="Kalem"><input type="text" data-k="options.${i}.lines.${j}.calc" value="${esc(l.calc)}" placeholder="Hesap (örn. 14 hafta × 8.000 TL)" aria-label="Hesap"><input type="text" inputmode="decimal" data-k="options.${i}.lines.${j}.amount" value="${esc(l.amount)}" placeholder="${calcAmt(l.calc) !== null ? esc(fmtTL(calcAmt(l.calc))) : 'Tutar'}" aria-label="Tutar"><button class="btn ghost sm" type="button" data-rmline="${i}.${j}" aria-label="Kalemi sil">✕</button></div>`).join('')}</div>
+      <div class="actions"><button class="btn line sm" type="button" data-addline="${i}">${ic('plus', 16)}Kalem ekle</button><span class="hint">Tutarı boş bırakırsanız “Hesap”taki çarpım kullanılır.</span></div></div>
+     <div class="row2"><label class="field"><span>Toplam (elle)</span><input type="text" inputmode="decimal" data-k="options.${i}.total" value="${v(`options.${i}.total`)}" placeholder="${sum ? esc(fmtTL(sum)) : 'Kalemlerden hesaplanır'}"><small>Boşsa kalemlerin toplamı: <b data-sum="${i}">${esc(fmtTL(sum) || '–')}</b></small></label>
+      <label class="check" style="align-self:center"><input type="checkbox" data-k="options.${i}.budgetSlide" ${o.budgetSlide ? 'checked' : ''}><span>Ayrıntılı bütçe slaytı ekle</span></label></div>
+     <p class="hint" style="margin:0">Slayttaki tahmini bütçe: <b data-tot="${i}">${esc(fmtTL(tot) || '–')}</b></p>`;
+  }
+
+  function drawForm() {
+    const openSet = new Set($$('details.ssec[open]').map((d) => d.dataset.sec));
+    const first = !$('details.ssec');
+    const isOpen = (k) => (first ? k === 'genel' : openSet.has(k));
+    const C = D.compare;
+    $('#sform').innerHTML = [
+      sec('genel', 'Genel bilgiler', `${inp('title', 'Sunum adı (yalnızca listede görünür)')}<div class="row2">${inp('company', 'Kurum adı', 'Örn. Yeşilkıyı Ambalaj', 'Kapakta ve alt bilgide kullanılır.')}${inp('date', 'Tarih', 'Örn. Kasım 2026')}</div>${inp('footer', 'Alt bilgi notu', 'Örn. Tahmini bütçeler')}`, isOpen('genel')),
+      sec('cover', '1 · Kapak', `${onOff('cover.on')}${inp('cover.kicker', 'Üst etiket')}${inp('cover.title', 'Başlık', `${D.company || 'Kurumunuz'} için 3 sosyal etki önerisi`)}${area('cover.text', 'Alt metin', 2)}${inp('cover.byline', 'Alt satır', `Gönül Elçileri × Anı Elinde Tutanlar · ${D.date || ''}`)}${photo('cover.photo')}`, isOpen('cover')),
+      sec('hook', '2 · Kanca (büyük rakam)', `${onOff('hook.on')}${inp('hook.kicker', 'Üst etiket')}${area('hook.quote', 'Kurumdan bir cümle / alıntı', 2, 'Örn. Raporunuzda “…” diyorsunuz.')}<div class="row2">${inp('hook.stat', 'Büyük rakam', 'Örn. 5.565')}${inp('hook.unit', 'Birim')}</div>${area('hook.text', 'Açıklama', 2)}`, isOpen('hook')),
+      sec('listen', '3 · Sizi dinledik', `${onOff('listen.on')}${inp('listen.title', 'Başlık')}${[0, 1, 2].map((j) => `<div class="sub"><b>Kart ${j + 1}</b>${inp(`listen.items.${j}.kicker`, 'Etiket')}${inp(`listen.items.${j}.title`, 'Başlık')}${area(`listen.items.${j}.text`, 'Metin', 2)}</div>`).join('')}`, isOpen('listen')),
+      sec('about', '4 · Biz kimiz?', `${onOff('about.on')}${inp('about.title', 'Başlık')}${area('about.text', 'Metin', 3)}<div class="row2">${[0, 1, 2, 3].map((j) => `<div class="sub">${inp(`about.stats.${j}.value`, `Rakam ${j + 1}`)}${inp(`about.stats.${j}.label`, 'Açıklama')}</div>`).join('')}</div>${area('about.partners', 'Alt satır', 2)}${photo('about.photo')}`, isOpen('about')),
+      ...D.options.map((o, i) => sec('opt' + i, `${5 + i} · Seçenek ${esc(o.letter)}${o.recommended ? ' <span class="badge b-pend">Önerilen</span>' : ''}`, optForm(o, i), isOpen('opt' + i))),
+      sec('compare', '8 · Karşılaştırma tablosu', `${onOff('compare.on')}${inp('compare.title', 'Başlık')}
+        <div class="crows"><div class="cr head"><span>Satır</span>${D.options.map((o) => `<span>${esc(o.letter)}</span>`).join('')}<span></span></div>
+        ${C.rows.map((r, j) => `<div class="cr"><input type="text" data-k="compare.rows.${j}.label" value="${esc(r.label)}" aria-label="Satır adı">${r.auto ? D.options.map(() => `<span class="hint">${r.auto === 'total' ? 'bütçeden' : 'süreden'}</span>`).join('') : D.options.map((o, i) => `<input type="text" data-k="compare.rows.${j}.v.${i}" value="${esc((r.v || [])[i] || '')}" aria-label="${esc(r.label)} – ${esc(o.letter)}">`).join('')}<button class="btn ghost sm" type="button" data-rmrow="${j}" aria-label="Satırı sil">✕</button></div>`).join('')}</div>
+        <div class="actions"><button class="btn line sm" type="button" id="addrow">${ic('plus', 16)}Satır ekle</button></div>
+        ${area('budgetNote', 'Bütçe slaytlarının altındaki not', 2)}`, isOpen('compare')),
+      sec('deliver', '9 · Her seçenekte ne alırsınız?', `${onOff('deliver.on')}${inp('deliver.title', 'Başlık')}${[0, 1, 2, 3].map((j) => `<div class="sub">${inp(`deliver.items.${j}.title`, `Kart ${j + 1} başlık`)}${area(`deliver.items.${j}.text`, 'Metin', 2)}</div>`).join('')}`, isOpen('deliver')),
+      sec('timeline', '10 · Takvim', `${onOff('timeline.on')}${inp('timeline.title', 'Başlık', 'Seçenek B ile takvim')}
+        ${D.timeline.steps.map((s, j) => `<div class="sub"><div class="row2">${inp(`timeline.steps.${j}.when`, 'Zaman', 'Örn. Aralık')}${inp(`timeline.steps.${j}.title`, 'Başlık')}</div>${area(`timeline.steps.${j}.text`, 'Metin', 2)}<div class="actions"><label class="check"><input type="checkbox" data-k="timeline.steps.${j}.hl" ${s.hl ? 'checked' : ''}><span>Vurgulu</span></label><button class="btn ghost sm" type="button" data-rmstep="${j}">Adımı sil</button></div></div>`).join('')}
+        <div class="actions"><button class="btn line sm" type="button" id="addstep" ${D.timeline.steps.length >= 6 ? 'disabled' : ''}>${ic('plus', 16)}Adım ekle</button></div>${inp('timeline.note', 'Alt cümle', 'Örn. Ocak’ta başlarsak Haziran’da ilk etki raporunuz elinizde.')}`, isOpen('timeline')),
+      sec('closing', '11 · Kapanış', `${onOff('closing.on')}${inp('closing.kicker', 'Üst etiket')}${inp('closing.title', 'Başlık', 'Etkinin sonraki bölümünü birlikte yazalım.')}${inp('closing.question', 'Soru')}${inp('closing.contact', 'İletişim satırı')}${photo('closing.photo')}`, isOpen('closing')),
+    ].join('');
+    bindForm();
+  }
+
+  function refreshTotals() {
+    D.options.forEach((o, i) => {
+      const sum = (o.lines || []).map(lineAmt).filter((x) => x !== null).reduce((a, b) => a + b, 0);
+      const s = $(`[data-sum="${i}"]`), t = $(`[data-tot="${i}"]`);
+      if (s) s.textContent = fmtTL(sum) || '–';
+      if (t) t.textContent = fmtTL(optTotal(o)) || '–';
+    });
+  }
+
+  function bindForm() {
+    const F = $('#sform');
+    F.oninput = (e) => {
+      const el = e.target;
+      if (!el.dataset.k) return;
+      setPath(D, el.dataset.k, el.type === 'checkbox' ? el.checked : el.value);
+      if (/\.lines\.|\.total$/.test(el.dataset.k)) refreshTotals();
+      if (/\.calc$/.test(el.dataset.k)) { const a = el.nextElementSibling; const c = calcAmt(el.value); if (a) a.placeholder = c !== null ? fmtTL(c) : 'Tutar'; }
+      changed();
+    };
+    F.onchange = (e) => {
+      const el = e.target;
+      if (el.name === 'srec') { D.options.forEach((o, i) => (o.recommended = i === +el.value)); changed(); drawForm(); return; }
+      if (el.dataset.proj !== undefined) return pickProject(+el.dataset.proj, el.value);
+      if (el.dataset.up) return busy(null, async () => { const file = el.files[0]; if (!file) return; const r = await upload(file); setPath(D, el.dataset.up, r.url); changed(); drawForm(); toast('Fotoğraf yüklendi.'); });
+    };
+    F.onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const d = b.dataset;
+      if (d.addline) { D.options[+d.addline].lines.push({ name: '', calc: '', amount: '' }); changed(); drawForm(); }
+      else if (d.rmline) { const [i, j] = d.rmline.split('.').map(Number); D.options[i].lines.splice(j, 1); changed(); drawForm(); }
+      else if (d.rmrow) { D.compare.rows.splice(+d.rmrow, 1); changed(); drawForm(); }
+      else if (b.id === 'addrow') { D.compare.rows.push({ label: '', v: ['', '', ''] }); changed(); drawForm(); }
+      else if (d.rmstep) { D.timeline.steps.splice(+d.rmstep, 1); changed(); drawForm(); }
+      else if (b.id === 'addstep') { D.timeline.steps.push({ when: '', title: '', text: '', hl: false }); changed(); drawForm(); }
+      else if (d.clr) { setPath(D, d.clr, ''); changed(); drawForm(); }
+      else if (d.pcov) { const p = projectsList.find((x) => x.slug === D.options[+d.pcov].project); if (p?.cover) { D.options[+d.pcov].photo = p.cover; changed(); drawForm(); } }
+      else if (d.pick) { setPath(D, d.pick, d.url); changed(); drawForm(); }
+      else if (d.gal) busy(b, () => showGallery(d.gal));
+    };
+  }
+
+  async function showGallery(k) {
+    const box = $(`.galbox[data-for="${k}"]`);
+    if (box.innerHTML) { box.innerHTML = ''; return; }
+    if (!gallery) {
+      const { events } = await api('/events');
+      const urls = [];
+      for (const p of projectsList) if (p.cover) urls.push([p.cover, p.name]);
+      for (const ev of events) for (const ph of ev.photos || []) urls.push(['/media/' + ph, ev.title]);
+      gallery = urls.filter(([u], i) => urls.findIndex(([x]) => x === u) === i).slice(0, 120);
+    }
+    box.innerHTML = gallery.length ? `<div class="gal">${gallery.map(([u, t]) => `<button type="button" data-pick="${k}" data-url="${esc(u)}" title="${esc(t)}"><img src="${esc(u)}" alt="${esc(t)}" loading="lazy"></button>`).join('')}</div>` : '<p class="hint">Henüz fotoğraf yok.</p>';
+  }
+
+  function pickProject(i, slug) {
+    const o = D.options[i];
+    o.project = slug;
+    const p = projectsList.find((x) => x.slug === slug);
+    if (p && (!o.title && !o.bullets || confirm('Başlık, SKA, maddeler ve fotoğraf bu projeden yeniden doldurulsun mu?'))) {
+      o.title = p.name + (D.company ? ' × ' + D.company : '');
+      o.sdg = p.sdg || '';
+      o.bullets = String(p.actions || p.summary || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 4).join('\n');
+      if (p.cover) o.photo = p.cover;
+    }
+    changed(); drawForm();
+  }
+
+  drawForm();
+  drawPreview();
+}
+
+async function viewSunumPdf(id) {
+  const { presentation: P } = await api('/presentations/' + id);
+  const D = P.data || {};
+  const slides = sunumSlides(D);
+  document.title = `${D.company || P.title} – Gönül Elçileri sunumu`;
+  const miss = [];
+  if (!D.company) miss.push('kurum adı');
+  if (D.hook?.on !== false && !D.hook?.stat) miss.push('kanca rakamı');
+  if (D.listen?.on !== false && !(D.listen?.items || []).some((x) => x.title || x.text)) miss.push('“Sizi dinledik” kartları');
+  for (const o of D.options || []) {
+    if (!o.title || !String(o.bullets || '').trim()) miss.push(`Seçenek ${o.letter} içeriği`);
+    if (optTotal(o) === null) miss.push(`Seçenek ${o.letter} bütçesi`);
+  }
+  if (D.closing?.on !== false && /\[(e-posta|telefon)\]/.test(D.closing?.contact || '')) miss.push('kapanıştaki iletişim bilgisi');
+  app.innerHTML = `<style>@page{size:1440px 810px;margin:0}</style>
+   <div class="pdfbar noprint"><a class="btn line sm" href="#sunum/${id}">← Düzenlemeye dön</a><button class="btn sm" type="button" id="pp">PDF olarak kaydet / yazdır</button>
+    <span class="hint">Yazdırma penceresinde Hedef: <b>PDF olarak kaydet</b>; Kenar boşlukları: <b>Yok</b>; <b>Arka plan grafikleri</b> açık. ${slides.length} slayt.</span>${miss.length ? `<span class="warn" style="padding:6px 12px">Boş görünenler: ${esc(miss.join(', '))}</span>` : ''}</div>
+   <div class="pdfwrap" id="pdfw">${slides.map((s) => `<div class="sfit">${s}</div>`).join('')}</div>`;
+  watchFit($('#pdfw'));
+  $('#pp').onclick = async () => { await document.fonts.ready; window.print(); };
 }
 
 boot();

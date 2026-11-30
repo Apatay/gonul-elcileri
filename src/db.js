@@ -16,6 +16,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS partners(id INTEGER PRIMARY KEY, name TEXT NOT NULL, tier TEXT NOT NULL, note TEXT, logo TEXT, url TEXT, sort INTEGER NOT NULL DEFAULT 0, visible INTEGER NOT NULL DEFAULT 1)`,
   `CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT NOT NULL, name_en TEXT, description TEXT, description_en TEXT, category TEXT, category_en TEXT, price TEXT, icon TEXT, image TEXT, status TEXT NOT NULL DEFAULT 'fikir', sort INTEGER NOT NULL DEFAULT 0, visible INTEGER NOT NULL DEFAULT 1, updated_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS forms(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Yeni', note TEXT, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS consents(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, version TEXT NOT NULL, action TEXT NOT NULL, at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS consents_user ON consents(user_id, id)`,
+  `CREATE TABLE IF NOT EXISTS riza_versions(version TEXT PRIMARY KEY, text TEXT NOT NULL, published_at TEXT NOT NULL, by TEXT)`,
+  `CREATE TABLE IF NOT EXISTS presentations(id INTEGER PRIMARY KEY, title TEXT NOT NULL, data TEXT NOT NULL, author INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT)`,
 ];
 
 export const DEFAULT_NUMBERS = [
@@ -41,6 +45,22 @@ async function migrate(env) {
   const ver = v ? +JSON.parse(v.value) : 1;
   if (ver < 2) await migrateV2(env);
   if (ver < 3) await migrateV3(env);
+  if (ver < 4) await migrateV4(env);
+}
+
+// Sürüm 4: kullanıcı etiketleri (yalnızca panelde), açık rıza kayıtları, sunumlar; yöneticilere 'sunum' yetkisi
+async function migrateV4(env) {
+  const db = env.DB;
+  try { await db.prepare(`ALTER TABLE users ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'`).run(); } catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
+  const { results } = await db.prepare(`SELECT id, perms FROM users WHERE role='yonetici'`).all();
+  const stmts = [];
+  for (const u of results) {
+    let p = [];
+    try { p = JSON.parse(u.perms); } catch {}
+    if (!p.includes('sunum')) stmts.push(db.prepare(`UPDATE users SET perms=? WHERE id=?`).bind(JSON.stringify([...p, 'sunum']), u.id));
+  }
+  stmts.push(db.prepare(`INSERT INTO settings(key,value) VALUES('schema','4') ON CONFLICT(key) DO UPDATE SET value='4'`));
+  await db.batch(stmts);
 }
 
 // Sürüm 3: Destek Ol (ürünler) – sayfa gizli başlar, örnek ürün fikirleriyle

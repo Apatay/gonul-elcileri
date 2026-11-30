@@ -1,4 +1,4 @@
-import { HttpError, json, now, str, int, num, randomId, safeUrl, safeLink } from './util.js';
+import { HttpError, json, now, str, int, num, randomId, safeUrl, safeLink, sha256 } from './util.js';
 import {
   PERMS, ROLES, hashPassword, verifyPassword, checkPassword, normLogin, cleanPerms, createSession, clearCookie,
   currentUser, publicUser, can, need, rateLimit, recordAttempt,
@@ -6,6 +6,7 @@ import {
 import { getSetting, setSetting, listProjects, rowToProject, rowToEvent, DEFAULT_NUMBERS } from './db.js';
 import { DEFAULT_SHOP, SHOP_ICONS, SHOP_STATUS } from './shop-data.js';
 import { DEFAULT_KVKK } from './kvkk.js';
+import { DEFAULT_RIZA } from './riza.js';
 import { normalizeTheme, PRESETS, DEFAULT_THEME, contrast } from './theme.js';
 
 const MAX_MEDIA = 1_800_000;
@@ -29,6 +30,7 @@ export async function handleApi(req, env, url) {
   if (method !== 'GET' && req.headers.get('x-panel') !== '1') throw new HttpError(403, 'Geçersiz istek kaynağı.');
 
   const user = await currentUser(req, env);
+  if (user) user.consent = await consentState(env, user.id);
 
   if (path === '/api/setup' && method === 'GET') {
     const r = await env.DB.prepare(`SELECT COUNT(*) AS n FROM users`).first();
@@ -46,6 +48,49 @@ export async function handleApi(req, env, url) {
     return json({ user: u, perms: PERMS, roles: ROLES });
   }
   if (path === '/api/password' && method === 'POST') return changeOwnPassword(req, env, user);
+
+  // Açık rıza: onay ekranı için (onay bekleyen kullanıcı da erişir)
+  if (path === '/api/riza' && method === 'GET') {
+    if (!user) throw new HttpError(401, 'Oturum açmanız gerekiyor.');
+    const cur = await currentRiza(env);
+    return json({ version: cur?.version || null, text: cur?.text || '', published_at: cur?.published_at || null, consent: user.consent });
+  }
+  if (path === '/api/riza' && method === 'POST') {
+    if (!user) throw new HttpError(401, 'Oturum açmanız gerekiyor.');
+    const b = await body(req);
+    const cur = await currentRiza(env);
+    if (!cur) throw new HttpError(400, 'Şu an onaya sunulmuş bir metin yok.');
+    const action = { kabul: 'accept', red: 'decline', geri: 'withdraw' }[b.action];
+    if (!action) throw new HttpError(400, 'Geçersiz işlem.');
+    if (action === 'accept' && b.version !== cur.version) throw new HttpError(409, 'Metin bu arada güncellendi. Sayfayı yenileyip yeni metni okuyun.');
+    await env.DB.prepare(`INSERT INTO consents(user_id,version,action,at) VALUES(?,?,?,?)`).bind(user.id, cur.version, action, now()).run();
+    return json({ ok: true, consent: await consentState(env, user.id) });
+  }
+  if (path === '/api/riza/yonetim' && method === 'GET') {
+    needNoConsent(user, 'users');
+    return rizaAdmin(env);
+  }
+  if (path === '/api/riza/yonetim' && method === 'PUT') {
+    needNoConsent(user, 'users');
+    const b = await body(req);
+    const text = str(b.text, 30000);
+    if (text.length < 200) throw new HttpError(400, 'Metin çok kısa görünüyor.');
+    const r = await getSetting(env, 'riza', {});
+    const next = { ...r, draft: text, updated: { at: now(), by: user.name } };
+    if (b.publish) {
+      const version = (await sha256(text)).slice(0, 12);
+      await env.DB.prepare(`INSERT OR IGNORE INTO riza_versions(version,text,published_at,by) VALUES(?,?,?,?)`).bind(version, text, now(), user.name).run();
+      next.current = version;
+    }
+    await setSetting(env, 'riza', next);
+    return rizaAdmin(env);
+  }
+  if (path === '/api/riza/yonetim/durdur' && method === 'POST') {
+    needNoConsent(user, 'users');
+    const r = await getSetting(env, 'riza', {});
+    await setSetting(env, 'riza', { ...r, current: null, updated: { at: now(), by: user.name } });
+    return rizaAdmin(env);
+  }
 
   // Buradan sonrası oturum ister
   need(user);
@@ -162,8 +207,19 @@ export async function handleApi(req, env, url) {
   // Kullanıcılar
   if (path === '/api/users' && method === 'GET') {
     need(user, 'users');
-    const { results } = await env.DB.prepare(`SELECT * FROM users ORDER BY active DESC, role DESC, name`).all();
-    return json({ users: results.map((u) => publicUser(u)) });
+    const { results } = await env.DB.prepare(
+      `SELECT u.*, c.version AS c_version, c.action AS c_action, c.at AS c_at FROM users u
+       LEFT JOIN consents c ON c.id = (SELECT MAX(id) FROM consents WHERE user_id=u.id)
+       ORDER BY u.active DESC, u.role DESC, u.name`
+    ).all();
+    const cur = (await getSetting(env, 'riza', {})).current || null;
+    return json({
+      riza: cur,
+      users: results.map((u) => ({
+        ...publicUser(u), tags: parseTags(u.tags),
+        consent: u.c_action ? { version: u.c_version, action: u.c_action, at: u.c_at, current: u.c_version === cur } : null,
+      })),
+    });
   }
   if (path === '/api/users' && method === 'POST') return createUser(req, env, user);
   m = path.match(/^\/api\/users\/(\d+)$/);
@@ -178,6 +234,37 @@ export async function handleApi(req, env, url) {
       env.DB.prepare(`UPDATE users SET pass=?, salt=?, must_change=? WHERE id=?`).bind(hash, salt, b.must_change === false ? 0 : 1, +m[1]),
       env.DB.prepare(`DELETE FROM sessions WHERE user_id=?`).bind(+m[1]),
     ]);
+    return json({ ok: true });
+  }
+
+  // Sponsor sunumları
+  if (path === '/api/presentations' && method === 'GET') {
+    need(user, 'sunum');
+    const { results } = await env.DB.prepare(
+      `SELECT p.id, p.title, p.data, p.created_at, p.updated_at, p.updated_by, u.name AS author_name FROM presentations p LEFT JOIN users u ON u.id=p.author ORDER BY p.updated_at DESC LIMIT 300`
+    ).all();
+    return json({
+      presentations: results.map(({ data, ...r }) => {
+        let d = {};
+        try { d = JSON.parse(data); } catch {}
+        return { ...r, company: d.company || '', date: d.date || '' };
+      }),
+    });
+  }
+  if (path === '/api/presentations' && method === 'POST') return savePresentation(req, env, user, null);
+  m = path.match(/^\/api\/presentations\/(\d+)$/);
+  if (m && method === 'GET') {
+    need(user, 'sunum');
+    const r = await env.DB.prepare(`SELECT * FROM presentations WHERE id=?`).bind(+m[1]).first();
+    if (!r) throw new HttpError(404, 'Sunum bulunamadı.');
+    let data = {};
+    try { data = JSON.parse(r.data); } catch {}
+    return json({ presentation: { ...r, data } });
+  }
+  if (m && method === 'PUT') return savePresentation(req, env, user, +m[1]);
+  if (m && method === 'DELETE') {
+    need(user, 'sunum');
+    await env.DB.prepare(`DELETE FROM presentations WHERE id=?`).bind(+m[1]).run();
     return json({ ok: true });
   }
 
@@ -275,7 +362,7 @@ async function dashboard(env, user) {
 }
 
 async function uploadMedia(req, env, user) {
-  if (!['photos', 'projects', 'appearance'].some((p) => can(user, p))) throw new HttpError(403, 'Fotoğraf yükleme yetkiniz yok.');
+  if (!['photos', 'projects', 'appearance', 'sunum'].some((p) => can(user, p))) throw new HttpError(403, 'Fotoğraf yükleme yetkiniz yok.');
   const mime = (req.headers.get('content-type') || '').split(';')[0].trim();
   if (!MIME[mime]) throw new HttpError(415, 'Yalnızca JPG, PNG veya WEBP yüklenebilir.');
   const buf = await req.arrayBuffer();
@@ -453,8 +540,8 @@ async function createUser(req, env, user) {
   if (exists) throw new HttpError(409, 'Bu kullanıcı adı / e-posta zaten kayıtlı.');
   const { hash, salt } = await hashPassword(b.password);
   await env.DB.prepare(
-    `INSERT INTO users(name,login,pass,salt,role,perms,active,must_change,created_at) VALUES(?,?,?,?,?,?,1,?,?)`
-  ).bind(name, loginName, hash, salt, role, JSON.stringify(perms), b.must_change === false ? 0 : 1, now()).run();
+    `INSERT INTO users(name,login,pass,salt,role,perms,active,must_change,created_at,tags) VALUES(?,?,?,?,?,?,1,?,?,?)`
+  ).bind(name, loginName, hash, salt, role, JSON.stringify(perms), b.must_change === false ? 0 : 1, now(), JSON.stringify(cleanTags(b.tags))).run();
   return json({ ok: true });
 }
 
@@ -479,10 +566,75 @@ async function updateUser(req, env, user, id) {
     const exists = await env.DB.prepare(`SELECT 1 FROM users WHERE login=? AND id<>?`).bind(loginName, id).first();
     if (exists) throw new HttpError(409, 'Bu kullanıcı adı / e-posta zaten kayıtlı.');
   }
-  const stmts = [env.DB.prepare(`UPDATE users SET name=?, login=?, role=?, perms=?, active=? WHERE id=?`).bind(name, loginName, role, JSON.stringify(perms), active, id)];
+  const tags = b.tags === undefined ? parseTags(target.tags) : cleanTags(b.tags);
+  const stmts = [env.DB.prepare(`UPDATE users SET name=?, login=?, role=?, perms=?, active=?, tags=? WHERE id=?`).bind(name, loginName, role, JSON.stringify(perms), active, JSON.stringify(tags), id)];
   if (!active) stmts.push(env.DB.prepare(`DELETE FROM sessions WHERE user_id=?`).bind(id));
   await env.DB.batch(stmts);
   return json({ ok: true });
+}
+
+// ---------- etiketler ----------
+function parseTags(v) {
+  try { const a = JSON.parse(v || '[]'); return Array.isArray(a) ? a : []; } catch { return []; }
+}
+function cleanTags(v) {
+  const list = Array.isArray(v) ? v : String(v || '').split(',');
+  const out = [];
+  for (const t of list) {
+    const x = str(t, 40).replace(/\s+/g, ' ');
+    if (x && !out.some((o) => o.toLocaleLowerCase('tr-TR') === x.toLocaleLowerCase('tr-TR'))) out.push(x);
+  }
+  return out.slice(0, 12);
+}
+
+// ---------- açık rıza ----------
+async function currentRiza(env) {
+  const r = await getSetting(env, 'riza', {});
+  if (!r.current) return null;
+  return env.DB.prepare(`SELECT * FROM riza_versions WHERE version=?`).bind(r.current).first();
+}
+async function consentState(env, userId) {
+  const r = await getSetting(env, 'riza', {});
+  const last = await env.DB.prepare(`SELECT version, action, at FROM consents WHERE user_id=? ORDER BY id DESC LIMIT 1`).bind(userId).first();
+  const cur = r.current || null;
+  const ok = !!last && last.action === 'accept' && last.version === cur;
+  return { needed: !!cur && !ok, version: cur, last: last || null };
+}
+function needNoConsent(user, perm) {
+  if (!user) throw new HttpError(401, 'Oturum açmanız gerekiyor.');
+  if (user.must_change) throw new HttpError(403, 'Önce şifrenizi değiştirmeniz gerekiyor.');
+  if (!can(user, perm)) throw new HttpError(403, 'Bu işlem için yetkiniz yok.');
+}
+async function rizaAdmin(env) {
+  const r = await getSetting(env, 'riza', {});
+  const { results: versions } = await env.DB.prepare(`SELECT version, published_at, by FROM riza_versions ORDER BY published_at DESC`).all();
+  let stats = null;
+  if (r.current) {
+    const { results } = await env.DB.prepare(
+      `SELECT c.version, c.action FROM users u LEFT JOIN consents c ON c.id = (SELECT MAX(id) FROM consents WHERE user_id=u.id) WHERE u.active=1`
+    ).all();
+    stats = { total: results.length, accepted: results.filter((x) => x.action === 'accept' && x.version === r.current).length, declined: results.filter((x) => x.action !== 'accept' && x.action && x.version === r.current).length };
+    stats.waiting = stats.total - stats.accepted - stats.declined;
+  }
+  return json({ draft: r.draft || DEFAULT_RIZA, isDefault: !r.draft, current: r.current || null, updated: r.updated || null, versions, stats, defaults: DEFAULT_RIZA });
+}
+
+// ---------- sunumlar ----------
+async function savePresentation(req, env, user, id) {
+  need(user, 'sunum');
+  const b = await body(req);
+  const data = b.data && typeof b.data === 'object' ? b.data : {};
+  const raw = JSON.stringify(data);
+  if (raw.length > 300_000) throw new HttpError(413, 'Sunum çok büyük.');
+  const title = str(b.title, 120) || str(data.company, 80) || 'Adsız sunum';
+  const t = now();
+  if (!id) {
+    const r = await env.DB.prepare(`INSERT INTO presentations(title,data,author,created_at,updated_at,updated_by) VALUES(?,?,?,?,?,?)`).bind(title, raw, user.id, t, t, user.name).run();
+    return json({ ok: true, id: r.meta.last_row_id, updated_at: t });
+  }
+  const r = await env.DB.prepare(`UPDATE presentations SET title=?, data=?, updated_at=?, updated_by=? WHERE id=?`).bind(title, raw, t, user.name, id).run();
+  if (!r.meta.changes) throw new HttpError(404, 'Sunum bulunamadı (silinmiş olabilir).');
+  return json({ ok: true, id, updated_at: t });
 }
 
 const FORM_MSG = {
