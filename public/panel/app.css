@@ -271,3 +271,4 @@ button.tag{border:1px dashed #A9BCCC;cursor:pointer;background:#fff;min-height:2
 .sl .chips{display:flex;gap:14px;flex-wrap:wrap}
 .sl .ch{background:#fff;color:#173B2F;border-radius:999px;padding:13px 26px;font:800 19px 'Plus Jakarta Sans',Inter,sans-serif}
 .sl .ch.rec{background:#C2410C;color:#fff}
+.bl.soc{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto}

@@ -7,6 +7,7 @@ import { getSetting, setSetting, listProjects, rowToProject, rowToEvent, DEFAULT
 import { DEFAULT_SHOP, SHOP_ICONS, SHOP_STATUS } from './shop-data.js';
 import { DEFAULT_KVKK } from './kvkk.js';
 import { DEFAULT_RIZA } from './riza.js';
+import { DEFAULT_CONTACT, normalizeContact } from './contact.js';
 import { normalizeTheme, PRESETS, DEFAULT_THEME, contrast } from './theme.js';
 
 const MAX_MEDIA = 1_800_000;
@@ -269,6 +270,23 @@ export async function handleApi(req, env, url) {
   }
 
   // Görünüm
+  // Alt bilgi / iletişim
+  if (path === '/api/contact' && method === 'GET') {
+    need(user);
+    return json({ contact: normalizeContact(await getSetting(env, 'contact', DEFAULT_CONTACT)) });
+  }
+  if (path === '/api/contact' && method === 'PUT') {
+    need(user, 'appearance');
+    const b = await body(req);
+    const raw = b.contact || {};
+    const c = normalizeContact(raw);
+    const bad = (Array.isArray(raw.social) ? raw.social : []).filter((s) => s?.label && String(s.url || '').trim() && !c.social.some((x) => x.label === String(s.label).trim() && x.url));
+    if (String(raw.email || '').trim() && !c.email) throw new HttpError(400, 'E-posta adresi geçerli görünmüyor.');
+    if (bad.length) throw new HttpError(400, `Bağlantı https:// ile başlamalı: ${bad.map((s) => s.label).join(', ')}`);
+    await setSetting(env, 'contact', { ...c, updated: { at: now(), by: user.name } });
+    return json({ contact: c });
+  }
+
   if (path === '/api/theme' && method === 'GET') return json({ theme: normalizeTheme(await getSetting(env, 'theme', DEFAULT_THEME)), presets: PRESETS });
   if (path === '/api/theme' && method === 'PUT') {
     need(user, 'appearance');

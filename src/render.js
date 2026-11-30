@@ -11,6 +11,7 @@ import { themeVars, DEFAULT_THEME } from './theme.js';
 import { currentUser } from './auth.js';
 import { DEFAULT_SHOP, SHOP_ICONS, SHOP_STATUS } from './shop-data.js';
 import { DEFAULT_KVKK, kvkkHtml } from './kvkk.js';
+import { DEFAULT_CONTACT, normalizeContact } from './contact.js';
 
 const H = "font-family: 'Plus Jakarta Sans', Inter, sans-serif";
 
@@ -106,15 +107,39 @@ async function template(env, req, name) {
   return r.text();
 }
 
-function fill(html, { title, theme, slots = {}, path = '/', shop = null, noindex = false }) {
+// Alt bilgi: panelde "İletişim bilgileri"nden gelir; şablonlardaki sabit footer'ın yerine konur
+function footerHtml(c) {
+  const en = L === 'en';
+  const col = 'flex: 1 1 200px; display: flex; flex-direction: column; gap: 8px; font-size: 15px';
+  const head = (x) => `<span style="color: #FFFFFF; font-weight: 600">${x}</span>`;
+  const lnk = 'color: var(--onp)';
+  const contact = [
+    c.address && `<span>${esc(c.address)}</span>`,
+    c.email && `<a href="mailto:${esc(c.email)}" style="${lnk}">${esc(c.email)}</a>`,
+    c.phone && `<a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}" style="${lnk}">${esc(c.phone)}</a>`,
+  ].filter(Boolean);
+  const social = c.social.map((s) => (s.url ? `<a href="${esc(s.url)}" rel="noopener" target="_blank" style="${lnk}">${esc(s.label)}<span class="sr">${en ? ' (opens in a new tab)' : ' (yeni sekmede açılır)'}</span></a>` : `<span>${esc(s.label)}</span>`));
+  const about = en ? c.about_en || c.about_tr : c.about_tr;
+  return `<footer style="background: var(--deep); color: var(--onp)">
+<div style="max-width: 1200px; margin: 0 auto; padding: 56px 32px 28px; display: flex; flex-direction: column; gap: 32px">
+<div style="display: flex; flex-wrap: wrap; gap: 40px; justify-content: space-between">
+<div style="flex: 1 1 300px; display: flex; flex-direction: column; gap: 10px"><span style="font-family: 'Plus Jakarta Sans', Inter, sans-serif; font-weight: 800; font-size: 22px; color: #FFFFFF">Gönül Elçileri</span>${about ? `<span style="font-size: 15px; line-height: 1.6">${esc(about)}</span>` : ''}</div>
+${contact.length ? `<div style="${col}">${head(en ? 'Contact' : 'İletişim')}${contact.join('')}</div>` : ''}
+${social.length ? `<div style="${col}">${head(en ? 'Follow us' : 'Takip edin')}${social.join('')}</div>` : ''}
+</div>
+<div style="border-top: 1px solid var(--deepl); padding-top: 18px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--onp2)"><span>© ${new Date().getFullYear()} ${esc(c.owner)}</span><span><a href="${P[L].kvkk}" style="color: inherit">${en ? 'Privacy notice (KVKK)' : 'KVKK'}</a> · ${en ? 'Child protection policy' : 'Çocuk Koruma Politikası'} · <a href="/panel" style="color: var(--onp2)">${en ? 'Admin login' : 'Yönetim girişi'}</a></span></div>
+</div>
+</footer>`;
+}
+
+function fill(html, { title, theme, slots = {}, path = '/', shop = null, contact = null, noindex = false }) {
   const other = altPath(path);
   const [trP, enP] = L === 'tr' ? [path, other] : [other, path];
   const head = `<style id="tema">${themeVars(theme)}</style>\n<link rel="alternate" hreflang="tr" href="${trP}">\n<link rel="alternate" hreflang="en" href="${enP}">${noindex ? '\n<meta name="robots" content="noindex">' : ''}`;
   // Destek Ol yayındaysa menüde görünür
   const cur = path === u('shop');
   const shopLink = shop?.published ? `<a href="${u('shop')}" ${cur ? 'aria-current="page" ' : ''}style="color: ${cur ? 'var(--p)' : '#13221C'}; text-decoration: none; font-weight: ${cur ? 700 : 500}">${t('shopNav')}</a>\n` : '';
-  // altbilgideki KVKK yazısı aydınlatma metnine bağlanır
-  html = html.replace('<span>KVKK · ', `<span><a href="${P.tr.kvkk}" style="color: inherit">KVKK</a> · `).replace('<span>Privacy notice (KVKK) · ', `<span><a href="${P.en.kvkk}" style="color: inherit">Privacy notice (KVKK)</a> · `);
+  html = html.replace(/<footer[\s\S]*?<\/footer>/, () => footerHtml(contact || normalizeContact(DEFAULT_CONTACT)));
   html = html.replace('<!--TITLE-->', esc(title)).replace('<!--THEME-->', head).replace('<!--LANG-->', shopLink + langSwitch(path));
   for (const [k, v] of Object.entries(slots)) {
     if (v === null || v === undefined) continue; // tasarımdaki içerik kalsın
@@ -414,8 +439,9 @@ export async function renderPage(req, env, url) {
   // Aynı anda gelen istekler L'yi değiştirebilir: her await sonrası yeniden sabitlenir
   const lang = path === '/en' || path.startsWith('/en/') ? 'en' : 'tr';
   L = lang;
-  const [theme, shopRaw] = await Promise.all([getSetting(env, 'theme', DEFAULT_THEME), getSetting(env, 'shop', DEFAULT_SHOP)]);
+  const [theme, shopRaw, contactRaw] = await Promise.all([getSetting(env, 'theme', DEFAULT_THEME), getSetting(env, 'shop', DEFAULT_SHOP), getSetting(env, 'contact', DEFAULT_CONTACT)]);
   const shop = { ...DEFAULT_SHOP, ...shopRaw };
+  const contact = normalizeContact(contactRaw);
   L = lang;
   const name = ROUTES[L][path];
 
@@ -450,7 +476,7 @@ export async function renderPage(req, env, url) {
         slots.events = events.length > 1 ? events.slice(1).map((e) => eventCard(e, projects)).join('') : `<p style="margin: 0; color: ${MU}">${t('moreSoon')}</p>`;
       }
     }
-    return page(fill(html, { shop, title: TITLES[L][name], theme, slots, path }));
+    return page(fill(html, { shop, contact, title: TITLES[L][name], theme, slots, path }));
   }
 
   let m = path.match(L === 'en' ? /^\/en\/project\/([a-z0-9-]+)$/ : /^\/proje\/([a-z0-9-]+)$/);
@@ -459,11 +485,11 @@ export async function renderPage(req, env, url) {
     L = lang;
     const html = await template(env, req, 'sayfa');
     L = lang;
-    if (!r) return page(fill(html, { shop, title: t('nfTitle'), theme, slots: { main: notFound() }, path }), 404);
+    if (!r) return page(fill(html, { shop, contact, title: t('nfTitle'), theme, slots: { main: notFound() }, path }), 404);
     const p = rowToProject(r);
     const events = await publishedEvents(env, 30, p.slug);
     L = lang;
-    return page(fill(html, { shop, title: `${loc(p, 'name')} – Gönül Elçileri`, theme, slots: { main: projectDetail(p, events) }, path }));
+    return page(fill(html, { shop, contact, title: `${loc(p, 'name')} – Gönül Elçileri`, theme, slots: { main: projectDetail(p, events) }, path }));
   }
   m = path.match(L === 'en' ? /^\/en\/event\/(\d+)$/ : /^\/etkinlik\/(\d+)$/);
   if (m) {
@@ -471,20 +497,21 @@ export async function renderPage(req, env, url) {
     L = lang;
     const html = await template(env, req, 'sayfa');
     L = lang;
-    if (!r) return page(fill(html, { shop, title: t('nfTitle'), theme, slots: { main: notFound() }, path }), 404);
+    if (!r) return page(fill(html, { shop, contact, title: t('nfTitle'), theme, slots: { main: notFound() }, path }), 404);
     const e = rowToEvent(r);
     const pr = e.project ? await env.DB.prepare(`SELECT * FROM projects WHERE slug=?`).bind(e.project).first() : null;
     L = lang;
-    return page(fill(html, { shop, title: `${etitle(e)} – Gönül Elçileri`, theme, slots: { main: eventDetail(e, pr ? rowToProject(pr) : null) }, path }));
+    return page(fill(html, { shop, contact, title: `${etitle(e)} – Gönül Elçileri`, theme, slots: { main: eventDetail(e, pr ? rowToProject(pr) : null) }, path }));
   }
   if (path === u('kvkk')) {
     const k = await getSetting(env, 'kvkk', DEFAULT_KVKK);
     L = lang;
     const html = await template(env, req, 'sayfa');
     L = lang;
-    const body = (k && k[L]) || DEFAULT_KVKK[L];
+    let body = (k && k[L]) || DEFAULT_KVKK[L];
+    if (contact.email) body = body.replaceAll('[e-posta adresi]', contact.email).replaceAll('[email address]', contact.email);
     const main = `<section><div style="max-width: 820px; margin: 0 auto; padding: 64px 32px 80px; display: flex; flex-direction: column; gap: 14px">${kvkkHtml(body, MU)}${k?.updated ? `<p style="margin: 24px 0 0; font-size: 14px; color: ${MU}">${L === 'en' ? 'Last updated' : 'Son güncelleme'}: ${esc(k.updated.at.slice(0, 10))}</p>` : ''}</div></section>`;
-    return page(fill(html, { shop, title: t('kvkkTitle'), theme, slots: { main }, path }));
+    return page(fill(html, { shop, contact, title: t('kvkkTitle'), theme, slots: { main }, path }));
   }
   if (path === u('shop')) {
     // Gizliyken yalnızca panele giriş yapmış kişiler önizleyebilir
@@ -492,10 +519,10 @@ export async function renderPage(req, env, url) {
     L = lang;
     const html = await template(env, req, 'sayfa');
     L = lang;
-    if (!shop.published && !user) return page(fill(html, { shop, title: t('nfTitle'), theme, slots: { main: notFound() }, path }), 404);
+    if (!shop.published && !user) return page(fill(html, { shop, contact, title: t('nfTitle'), theme, slots: { main: notFound() }, path }), 404);
     const { results } = await env.DB.prepare(`SELECT * FROM products WHERE visible=1 ORDER BY sort, id`).all();
     L = lang;
-    const res = page(fill(html, { shop, title: t('shopTitle'), theme, slots: { main: shopPage(shop, results, !shop.published) }, path, noindex: !shop.published }));
+    const res = page(fill(html, { shop, contact, title: t('shopTitle'), theme, slots: { main: shopPage(shop, results, !shop.published) }, path, noindex: !shop.published }));
     if (!shop.published) res.headers.set('cache-control', 'private, no-store');
     return res;
   }
@@ -506,12 +533,13 @@ export async function notFoundPage(req, env) {
   const path = new URL(req.url).pathname;
   const lang = path === '/en' || path.startsWith('/en/') ? 'en' : 'tr';
   L = lang;
-  const [theme, shopRaw] = await Promise.all([getSetting(env, 'theme', DEFAULT_THEME), getSetting(env, 'shop', DEFAULT_SHOP)]);
+  const [theme, shopRaw, contactRaw] = await Promise.all([getSetting(env, 'theme', DEFAULT_THEME), getSetting(env, 'shop', DEFAULT_SHOP), getSetting(env, 'contact', DEFAULT_CONTACT)]);
   const shop = { ...DEFAULT_SHOP, ...shopRaw };
+  const contact = normalizeContact(contactRaw);
   L = lang;
   const html = await template(env, req, 'sayfa');
   L = lang;
-  return page(fill(html, { shop, title: t('nfTitle'), theme, slots: { main: notFound() }, path: L === 'en' ? '/en' : '/' }), 404);
+  return page(fill(html, { shop, contact, title: t('nfTitle'), theme, slots: { main: notFound() }, path: L === 'en' ? '/en' : '/' }), 404);
 }
 
 export async function serveMedia(env, id) {

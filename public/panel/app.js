@@ -68,6 +68,7 @@ const I = {
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>',
   bag: '<path d="M5 8h14l-1 13H6Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
   present: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M7 12l3-3 3 2 4-4"/>',
   img: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
 };
@@ -198,6 +199,7 @@ const MENU = [
   ['kullanicilar', 'Kullanıcılar', 'users', 'users'],
   ['riza', 'Üye açık rızası', 'shield', 'users'],
   ['gorunum', 'Görünüm', 'palette', 'appearance'],
+  ['iletisim', 'İletişim ve alt bilgi', 'at', 'appearance'],
   ['kvkk', 'KVKK metni', 'shield', 'appearance'],
 ];
 function shell(active, title, sub, content, extra = '') {
@@ -242,6 +244,7 @@ async function route() {
     if (a === 'sunumlar' && can('sunum')) return await viewSunumlar();
     if (a === 'sunum' && can('sunum') && b) return c === 'pdf' ? await viewSunumPdf(b) : await viewSunumEdit(b);
     if (a === 'gorunum' && can('appearance')) return await viewTheme();
+    if (a === 'iletisim' && can('appearance')) return await viewContact();
     if (a === 'kvkk' && can('appearance')) return await viewKvkk();
     if (a === 'hesabim') return viewAccount();
     shell('', 'Bu sayfaya erişiminiz yok', '', `<div class="card"><p style="margin:0">Bu bölüm için yetkiniz bulunmuyor. Gerekirse yöneticinizden yetki isteyin.</p><a class="btn" href="#" style="align-self:flex-start">Ana panele dön</a></div>`);
@@ -1257,6 +1260,68 @@ async function viewSunumPdf(id) {
    <div class="pdfwrap" id="pdfw">${slides.map((s) => `<div class="sfit">${s}</div>`).join('')}</div>`;
   watchFit($('#pdfw'));
   $('#pp').onclick = async () => { await document.fonts.ready; window.print(); };
+}
+
+// ---------- iletişim ve alt bilgi ----------
+async function viewContact() {
+  const { contact: c } = await api('/contact');
+  const soc = c.social.length ? c.social : [{ label: '', url: '' }];
+  const row = (s, i) => `<div class="bl soc"><input type="text" name="sl${i}" value="${esc(s.label)}" maxlength="80" placeholder="Görünen yazı (örn. Instagram · @hesap)" aria-label="Görünen yazı ${i + 1}"><input type="url" name="su${i}" value="${esc(s.url)}" placeholder="https://…" aria-label="Bağlantı ${i + 1}"><button class="btn ghost sm" type="button" data-rm="${i}" aria-label="Satırı sil">✕</button></div>`;
+  shell('iletisim', 'İletişim ve alt bilgi', 'Sitenin en altındaki iletişim bilgileri ve sosyal medya bağlantıları. Kaydedince Türkçe ve İngilizce tüm sayfalarda hemen güncellenir.', `<div class="cols">
+   <form class="card" id="cf" novalidate>
+    <h2>İletişim</h2>
+    <label class="field"><span>Adres / konum</span><input type="text" name="address" value="${esc(c.address)}" maxlength="160" placeholder="Örn. Karamürsel, Kocaeli"></label>
+    <div class="row2"><label class="field"><span>E-posta</span><input type="email" name="email" value="${esc(c.email)}" maxlength="120" placeholder="ornek@dernek.org"><small>KVKK sayfasındaki [e-posta adresi] yerine de bu yazılır.</small></label>
+     <label class="field"><span>Telefon</span><input type="text" inputmode="tel" name="phone" value="${esc(c.phone)}" maxlength="40" placeholder="0 (262) 000 00 00"></label></div>
+    <p class="hint" style="margin:0">Boş bıraktığınız satır sitede görünmez.</p>
+    <h2>Sosyal medya</h2>
+    <div class="blines" id="socs">${soc.map(row).join('')}</div>
+    <div class="actions"><button class="btn line sm" type="button" id="addsoc">${ic('plus', 16)}Bağlantı ekle</button><span class="hint">En fazla 8. Bağlantısı boş olan yazı tıklanamaz görünür.</span></div>
+    <h2>Kısa tanıtım ve alt satır</h2>
+    <label class="field"><span>Tanıtım cümlesi (Türkçe)</span><textarea name="about_tr" rows="2" maxlength="300">${esc(c.about_tr)}</textarea></label>
+    <label class="field"><span>Tanıtım cümlesi (İngilizce)</span><textarea name="about_en" rows="2" maxlength="300">${esc(c.about_en)}</textarea></label>
+    <label class="field"><span>Telif satırı</span><input type="text" name="owner" value="${esc(c.owner)}" maxlength="120"><small>Başına © ve yıl kendiliğinden eklenir.</small></label>
+    <div class="msg"></div>
+    <div class="actions"><button class="btn" type="submit">Kaydet</button><a class="btn line" href="/" target="_blank" rel="noopener">Siteyi aç</a></div>
+   </form>
+   <div class="card" style="position:sticky;top:20px"><h2>Önizleme</h2><div id="fpv"></div></div></div>`);
+  const f = $('#cf');
+  const read = () => {
+    const d = formData(f);
+    const social = $$('.soc', f).map((r) => ({ label: r.children[0].value.trim(), url: r.children[1].value.trim() })).filter((x) => x.label || x.url);
+    return { address: d.address, email: d.email, phone: d.phone, about_tr: d.about_tr, about_en: d.about_en, owner: d.owner, social };
+  };
+  const prev = () => {
+    const x = read();
+    const L = (t, u) => (u ? `<a href="${esc(u)}" target="_blank" rel="noopener" style="color:#CFE0D7">${esc(t)}</a>` : `<span>${esc(t)}</span>`);
+    $('#fpv').innerHTML = `<div style="background:#173B2F;color:#CFE0D7;border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:16px;font-size:14px">
+      <div><b style="color:#fff;font:800 18px 'Plus Jakarta Sans',sans-serif">Gönül Elçileri</b><br>${esc(x.about_tr)}</div>
+      ${x.address || x.email || x.phone ? `<div style="display:flex;flex-direction:column;gap:4px"><b style="color:#fff">İletişim</b>${[x.address, x.email, x.phone].filter(Boolean).map((v) => `<span>${esc(v)}</span>`).join('')}</div>` : ''}
+      ${x.social.some((s) => s.label) ? `<div style="display:flex;flex-direction:column;gap:4px"><b style="color:#fff">Takip edin</b>${x.social.filter((s) => s.label).map((s) => L(s.label, s.url)).join('')}</div>` : ''}
+      <div style="border-top:1px solid #2E5A49;padding-top:10px;font-size:12px;color:#9DB8AC">© ${new Date().getFullYear()} ${esc(x.owner)}</div></div>`;
+  };
+  const renum = () => $$('.soc', f).forEach((r, i) => { r.children[0].name = 'sl' + i; r.children[1].name = 'su' + i; r.children[2].dataset.rm = i; });
+  f.oninput = prev;
+  f.onclick = (e) => {
+    const b = e.target.closest('button[data-rm]');
+    if (b) { b.parentElement.remove(); if (!$('.soc', f)) $('#socs').insertAdjacentHTML('beforeend', row({ label: '', url: '' }, 0)); renum(); prev(); }
+  };
+  $('#addsoc').onclick = () => {
+    const n = $$('.soc', f).length;
+    if (n >= 8) return toast('En fazla 8 bağlantı eklenebilir.');
+    $('#socs').insertAdjacentHTML('beforeend', row({ label: '', url: '' }, n)); $$('.soc input', f).at(-2).focus();
+  };
+  f.onsubmit = (e) => {
+    e.preventDefault();
+    busy($('button[type=submit]', f), async () => {
+      const x = read();
+      const noHttps = x.social.filter((s) => s.url && !/^https?:\/\//i.test(s.url));
+      if (noHttps.length) { noHttps.forEach((s) => (s.url = 'https://' + s.url.replace(/^\/+/, ''))); }
+      await api('/contact', { method: 'PUT', body: { contact: x } });
+      toast('Kaydedildi. Sitenin alt bilgisi güncellendi.'); viewContact();
+    });
+  };
+  prev();
 }
 
 boot();
