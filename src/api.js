@@ -685,7 +685,7 @@ async function publicForm(req, env, kind, ip) {
   const BACK = { gonullu: ['/gonullu-ol', '/en/volunteer'], kurum: ['/kurumlar', '/en/corporate'], urun: ['/destek', '/en/support'] };
   const back = BACK[kind][lang === 'en' ? 1 : 0];
   const reply = (ok, message, status = 200) =>
-    wantsJson ? json({ ok, message }, status) : Response.redirect(new URL(`${back}?${ok ? 'gonderildi=1' : 'hata=1'}#form`, req.url).toString(), 303);
+    wantsJson ? json({ ok, message }, status) : new Response(null, { status: 303, headers: { location: `${back}?${ok ? 'gonderildi=1' : 'hata=1'}#form` } });
   if (!fd) return reply(false, M.bad, 400);
   if (str(fd.get('website'))) return reply(true, M.thanks);
   try { await rateLimit(env, 'form:' + ip, 6, 60 * 60e3); } catch { return reply(false, M.limit, 429); }

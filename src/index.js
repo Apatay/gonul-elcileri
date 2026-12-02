@@ -18,6 +18,8 @@ function withHeaders(res, extra = {}) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    // Kendi sunucumuzda (Caddy arkasında) çalışırken asıl protokol bu başlıkta gelir
+    if (url.protocol === 'http:' && req.headers.get('x-forwarded-proto') === 'https') url.protocol = 'https:';
     const path = url.pathname;
     try {
       // Şablon dosyaları doğrudan açılmasın
