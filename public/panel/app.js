@@ -68,6 +68,7 @@ const I = {
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>',
   bag: '<path d="M5 8h14l-1 13H6Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
   at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
   present: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M7 12l3-3 3 2 4-4"/>',
   img: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
@@ -198,6 +199,7 @@ const MENU = [
   ['sunumlar', 'Sponsor sunumları', 'present', 'sunum'],
   ['kullanicilar', 'Kullanıcılar', 'users', 'users'],
   ['riza', 'Üye açık rızası', 'shield', 'users'],
+  ['yedek', 'Yedek', 'download', 'users'],
   ['gorunum', 'Görünüm', 'palette', 'appearance'],
   ['iletisim', 'İletişim ve alt bilgi', 'at', 'appearance'],
   ['kvkk', 'KVKK metni', 'shield', 'appearance'],
@@ -241,6 +243,7 @@ async function route() {
     if (a === 'formlar' && can('forms')) return await viewForms(b);
     if (a === 'kullanicilar' && can('users')) return await viewUsers(b);
     if (a === 'riza' && can('users')) return await viewRiza();
+    if (a === 'yedek' && can('users')) return await viewYedek();
     if (a === 'sunumlar' && can('sunum')) return await viewSunumlar();
     if (a === 'sunum' && can('sunum') && b) return c === 'pdf' ? await viewSunumPdf(b) : await viewSunumEdit(b);
     if (a === 'gorunum' && can('appearance')) return await viewTheme();
@@ -1322,6 +1325,155 @@ async function viewContact() {
     });
   };
   prev();
+}
+
+// ---------- yedek al / geri yükle ----------
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+// Sıkıştırmasız ZIP (fotoğraflar zaten sıkıştırılmış): her dosya { name, data: Uint8Array }
+function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  const d = new Date();
+  const dt = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  const tm = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  let off = 0, cdSize = 0;
+  for (const f of files) {
+    const nm = enc.encode(f.name), crc = crc32(f.data), sz = f.data.length;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(10, tm, true); h.setUint16(12, dt, true);
+    h.setUint32(14, crc, true); h.setUint32(18, sz, true); h.setUint32(22, sz, true); h.setUint16(26, nm.length, true);
+    parts.push(h.buffer, nm, f.data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(12, tm, true); c.setUint16(14, dt, true);
+    c.setUint32(16, crc, true); c.setUint32(20, sz, true); c.setUint32(24, sz, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    central.push(c.buffer, nm);
+    off += 30 + nm.length + sz; cdSize += 46 + nm.length;
+  }
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cdSize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, e.buffer], { type: 'application/zip' });
+}
+// ZIP okuma (bizim sıkıştırmasız ZIP'imiz ya da Windows'un yeniden sıkıştırdığı hali)
+async function unzip(file) {
+  const buf = new Uint8Array(await file.arrayBuffer()), dv = new DataView(buf.buffer), dec = new TextDecoder();
+  let e = buf.length - 22;
+  while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('Bu dosya geçerli bir ZIP değil.');
+  const n = dv.getUint16(e + 10, true), out = new Map();
+  let p = dv.getUint32(e + 16, true);
+  for (let i = 0; i < n; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('ZIP dosyası bozuk.');
+    const method = dv.getUint16(p + 10, true), csz = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+    const name = dec.decode(buf.subarray(p + 46, p + 46 + nl));
+    p += 46 + nl + xl + cl;
+    const start = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
+    let data = buf.subarray(start, start + csz);
+    if (method === 8) data = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else if (method !== 0) throw new Error('Desteklenmeyen sıkıştırma türü.');
+    if (!name.endsWith('/')) out.set(name.replace(/^.*?(yedek\.json|medya\/.*)$/, '$1'), data);
+  }
+  return out;
+}
+const fmtMB = (b) => (b / 1048576).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' MB';
+const TABLE_TR = { settings: 'Ayarlar', projects: 'Projeler', events: 'Etkinlikler', partners: 'Sponsor ve ortaklar', products: 'Ürünler', forms: 'Gelen formlar', riza_versions: 'Rıza metni sürümleri', presentations: 'Sunumlar', consents: 'Rıza kayıtları', users: 'Kullanıcılar' };
+async function pool(items, n, fn) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } })); }
+
+async function viewYedek() {
+  const d = await api('/yedek');
+  const mediaBytes = d.media.reduce((a, x) => a + (x.size || 0), 0);
+  const used = d.dbBytes || mediaBytes;
+  const pct = Math.min(100, Math.round((used / (500 * 1048576)) * 100));
+  shell('yedek', 'Yedek', 'Sitedeki tüm verinin (kullanıcılar, etkinlikler, projeler, formlar, sunumlar, fotoğraflar) yedeğini tek dosya olarak indirin ya da bir yedeği geri yükleyin.', `<div class="cols">
+   <div class="card"><h2>Yedek indir</h2>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">${d.tables.map((t) => `<div style="background:var(--bg);border-radius:12px;padding:12px"><b style="font:800 22px 'Plus Jakarta Sans',sans-serif">${d.counts[t]}</b><br><span class="hint">${TABLE_TR[t] || t}</span></div>`).join('')}
+     <div style="background:var(--bg);border-radius:12px;padding:12px"><b style="font:800 22px 'Plus Jakarta Sans',sans-serif">${d.media.length}</b><br><span class="hint">Fotoğraf · ${fmtMB(mediaBytes)}</span></div></div>
+    <div><b>Veritabanı boyutu:</b> ${d.dbBytes ? fmtMB(d.dbBytes) : `yaklaşık ${fmtMB(mediaBytes)}`} <span class="hint">· ücretsiz planda sınır 500 MB (%${pct} dolu)</span>
+     <div style="height:8px;border-radius:99px;background:var(--bg);margin-top:6px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${pct > 80 ? 'var(--err)' : 'var(--p)'}"></div></div></div>
+    <div class="warn">Yedek dosyası kişisel veri içerir (üye adları, e-postalar, başvuru formları, şifrelerin şifrelenmiş hali). Güvenli bir yerde saklayın, paylaşmayın.</div>
+    <div class="actions"><button class="btn" type="button" id="ydl">${ic('download', 18, '#fff')}Yedek indir (ZIP)</button></div>
+    <div id="yst" class="hint" aria-live="polite"></div></div>
+   <div class="card"><h2>Yedekten geri yükle</h2>
+    <p style="margin:0">Bu paneldeki “Yedek indir” ile alınmış bir ZIP dosyasını yükler. <b>Sitedeki mevcut verinin tamamı silinir</b> ve yerine yedektekiler gelir. Bitince yedekteki kullanıcı adı ve şifrenizle yeniden giriş yaparsınız.</p>
+    <label class="field"><span>Yedek dosyası (ZIP)</span><input type="file" id="yfile" accept=".zip,application/zip"></label>
+    <div id="ysum"></div></div></div>`);
+
+  $('#ydl').onclick = () => busy($('#ydl'), async () => {
+    const st = (t) => ($('#yst').textContent = t);
+    const tables = {};
+    for (const t of d.tables) {
+      tables[t] = [];
+      let off = 0;
+      while (off !== null) { st(`${TABLE_TR[t] || t} alınıyor…`); const r = await api(`/yedek/tablo/${t}?offset=${off}`); tables[t].push(...r.rows); off = r.next; }
+    }
+    const files = [];
+    let done = 0;
+    await pool(d.media, 4, async (m) => {
+      const r = await fetch('/media/' + m.id, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error(`Fotoğraf alınamadı: ${m.id}`);
+      files.push({ name: 'medya/' + m.id, data: new Uint8Array(await r.arrayBuffer()) });
+      st(`Fotoğraflar alınıyor… ${++done} / ${d.media.length}`);
+    });
+    const meta = { format: 'gonul-elcileri-yedek', version: 1, created_at: new Date().toISOString(), created_by: S.user.name, site: location.host, schema: d.schema, counts: d.counts, media: d.media, tables };
+    const enc = new TextEncoder();
+    files.unshift(
+      { name: 'yedek.json', data: enc.encode(JSON.stringify(meta)) },
+      { name: 'OKUBENI.txt', data: enc.encode(`Gönül Elçileri site yedeği\nAlınma: ${new Date().toLocaleString('tr-TR')} · ${S.user.name} · ${location.host}\n\nyedek.json: tüm tablolar (kullanıcılar, etkinlikler, projeler, formlar, sunumlar, ayarlar...)\nmedya/: yüklenen fotoğraflar\n\nGeri yüklemek için: Yönetim paneli > Yedek > Yedekten geri yükle.\nBu dosya kişisel veri içerir; güvenli saklayın ve paylaşmayın.\n`) },
+    );
+    st('Dosya hazırlanıyor…');
+    const blob = zipStore(files);
+    const p2 = (n) => String(n).padStart(2, '0'), t = new Date();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `gonul-elcileri-yedek-${t.getFullYear()}-${p2(t.getMonth() + 1)}-${p2(t.getDate())}-${p2(t.getHours())}${p2(t.getMinutes())}.zip`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    st(`Hazır: ${a.download} (${fmtMB(blob.size)}) indirildi.`);
+    toast('Yedek indirildi.');
+  });
+
+  $('#yfile').onchange = (e) => busy(null, async () => {
+    const file = e.target.files[0];
+    $('#ysum').innerHTML = '';
+    if (!file) return;
+    const z = await unzip(file);
+    const raw = z.get('yedek.json');
+    if (!raw) throw new Error('Bu ZIP bir Gönül Elçileri yedeği değil (yedek.json yok).');
+    const Y = JSON.parse(new TextDecoder().decode(raw));
+    if (Y.format !== 'gonul-elcileri-yedek') throw new Error('Bu dosya bir Gönül Elçileri yedeği değil.');
+    const missing = (Y.media || []).filter((m) => !z.has('medya/' + m.id)).length;
+    $('#ysum').innerHTML = `<div class="card" style="background:var(--bg);gap:10px"><b>${esc(file.name)}</b>
+      <span class="hint">${esc(new Date(Y.created_at).toLocaleString('tr-TR'))} · ${esc(Y.created_by || '')} · ${esc(Y.site || '')}</span>
+      <ul style="margin:0;padding-left:18px">${Object.keys(Y.tables).map((t) => `<li>${TABLE_TR[t] || esc(t)}: ${Y.tables[t].length}</li>`).join('')}<li>Fotoğraf: ${(Y.media || []).length}${missing ? ` <b style="color:var(--err)">(${missing} tanesi dosyada yok)</b>` : ''}</li></ul>
+      <label class="field"><span>Onaylamak için <b>GERİ YÜKLE</b> yazın</span><input type="text" id="yok" autocomplete="off"></label>
+      <div class="actions"><button class="btn danger" type="button" id="ygo" disabled>Mevcut veriyi sil ve geri yükle</button></div>
+      <div id="yst2" class="hint" aria-live="polite"></div></div>`;
+    $('#yok').oninput = (ev) => ($('#ygo').disabled = ev.target.value.trim().toLocaleUpperCase('tr-TR') !== 'GERİ YÜKLE');
+    $('#ygo').onclick = () => busy($('#ygo'), async () => {
+      if (!confirm('Sitedeki mevcut verinin tamamı silinip yedektekiyle değiştirilecek. Bu geri alınamaz. Devam edilsin mi?')) return;
+      const st = (t) => ($('#yst2').textContent = t);
+      const order = Object.keys(Y.tables).filter((t) => t !== 'users');
+      const sendTable = async (t) => {
+        const rows = Y.tables[t] || [];
+        let chunk = [], size = 0, first = true;
+        const flush = async () => { await api('/yedek/geri/tablo', { method: 'POST', body: { confirm: 'GERİ YÜKLE', table: t, rows: chunk, first } }); first = false; chunk = []; size = 0; };
+        for (const r of rows) { const l = JSON.stringify(r).length; if (chunk.length && (size + l > 700000 || chunk.length >= 200)) await flush(); chunk.push(r); size += l; }
+        if (chunk.length || first) await flush();
+      };
+      for (const t of order) { st(`${TABLE_TR[t] || t} yükleniyor…`); await sendTable(t); }
+      await api('/yedek/geri/medya-temizle', { method: 'POST', body: { confirm: 'GERİ YÜKLE' } });
+      let done = 0;
+      const media = (Y.media || []).filter((m) => z.has('medya/' + m.id));
+      await pool(media, 3, async (m) => {
+        const r = await fetch('/api/yedek/geri/medya/' + m.id, { method: 'PUT', credentials: 'same-origin', body: z.get('medya/' + m.id), headers: { 'x-panel': '1', 'x-confirm': 'GERI-YUKLE', 'content-type': m.mime || 'application/octet-stream', 'x-owner': String(m.owner ?? ''), 'x-created': m.created_at || '' } });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Fotoğraf yüklenemedi: ${m.id}`);
+        st(`Fotoğraflar yükleniyor… ${++done} / ${media.length}`);
+      });
+      st('Kullanıcılar yükleniyor…');
+      if (Y.tables.users) await sendTable('users');
+      alert('Geri yükleme tamamlandı. Şimdi yedekteki kullanıcı adınız ve şifrenizle yeniden giriş yapın.');
+      S.user = null; location.hash = ''; boot();
+    });
+  });
 }
 
 boot();

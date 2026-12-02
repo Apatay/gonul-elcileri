@@ -8,6 +8,7 @@ import { DEFAULT_SHOP, SHOP_ICONS, SHOP_STATUS } from './shop-data.js';
 import { DEFAULT_KVKK } from './kvkk.js';
 import { DEFAULT_RIZA } from './riza.js';
 import { DEFAULT_CONTACT, normalizeContact } from './contact.js';
+import { handleBackup } from './backup.js';
 import { normalizeTheme, PRESETS, DEFAULT_THEME, contrast } from './theme.js';
 
 const MAX_MEDIA = 1_800_000;
@@ -237,6 +238,9 @@ export async function handleApi(req, env, url) {
     ]);
     return json({ ok: true });
   }
+
+  // Yedek al / geri yükle (yalnızca kullanıcı yönetimi yetkisi)
+  if (path === '/api/yedek' || path.startsWith('/api/yedek/')) return handleBackup(req, env, user, path, url);
 
   // Sponsor sunumları
   if (path === '/api/presentations' && method === 'GET') {

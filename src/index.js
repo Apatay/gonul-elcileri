@@ -33,7 +33,7 @@ export default {
       }
 
       // Statik dosyalar (görseller, css, js, panel dosyaları)
-      if (/\.[a-z0-9]{2,5}$/i.test(path) && !path.startsWith('/media/')) {
+      if (/\.[a-z0-9]{2,5}$/i.test(path) && !path.startsWith('/media/') && !path.startsWith('/api/')) {
         const r = await env.ASSETS.fetch(req);
         if (r.status !== 404) return withHeaders(r);
       }
