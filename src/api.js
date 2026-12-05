@@ -10,6 +10,7 @@ import { DEFAULT_RIZA } from './riza.js';
 import { DEFAULT_CONTACT, normalizeContact } from './contact.js';
 import { handleBackup } from './backup.js';
 import { handleMembers } from './members.js';
+import { handleMail } from './mail.js';
 import { normalizeTheme, PRESETS, DEFAULT_THEME, contrast } from './theme.js';
 
 const MAX_MEDIA = 1_800_000;
@@ -28,6 +29,9 @@ export async function handleApi(req, env, url) {
   // Siteden gelen formlar (oturumsuz)
   const fm = path.match(/^\/api\/form\/(gonullu|kurum|urun)$/);
   if (fm && method === 'POST') return publicForm(req, env, fm[1], ip);
+
+  // Dış e-posta göndericisi (API anahtarıyla; çerez kullanmadığı için x-panel başlığı gerekmez)
+  if (path.startsWith('/api/eposta/') && req.headers.get('x-eposta-anahtar')) return handleMail(req, env, null, path, url);
 
   // Panel API: çapraz site isteklerine karşı özel başlık zorunlu
   if (method !== 'GET' && req.headers.get('x-panel') !== '1') throw new HttpError(403, 'Geçersiz istek kaynağı.');
@@ -97,6 +101,7 @@ export async function handleApi(req, env, url) {
   // Üye sistemi, faaliyet/yoklama, sertifika, takdir (davet ve doğrulama oturumsuz)
   const mr = await handleMembers(req, env, user, path, url, ip);
   if (mr) return mr;
+  if (path === '/api/eposta' || path.startsWith('/api/eposta/')) return handleMail(req, env, user, path, url);
 
 
   // Buradan sonrası oturum ister

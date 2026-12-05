@@ -292,10 +292,11 @@ function importPanel(box) {
   $('#iread').onclick = () => {
     try { rows = mapRows(parseCSV($('#itext').value)).filter((r) => r.name || r.email); } catch (e) { toast(e.message, true); return; }
     $('#iprev').innerHTML = rows.length ? `<p style="margin:0"><b>${rows.length}</b> satır okundu. İlk satırlar:</p><div class="scroll"><table class="stack"><thead><tr><th>AD SOYAD</th><th>E-POSTA</th><th>OKUL / BÖLÜM</th><th>YETENEKLER</th></tr></thead><tbody>${rows.slice(0, 5).map((r) => `<tr><td>${esc(r.name) || '<span class="badge b-off">boş</span>'}</td><td>${esc(r.email)}</td><td>${esc([r.school, r.department].filter(Boolean).join(' / '))}</td><td>${esc(r.skills)}</td></tr>`).join('')}</tbody></table></div>
+      <label class="check"><input type="checkbox" id="imail" checked> Davet bağlantılarını e-postası olanlara sistem e-postasıyla da gönder</label>
       <div class="actions"><button class="btn" type="button" id="igo">${rows.length} üyeyi ekle</button></div>` : empty('Okunacak satır bulunamadı.');
     if ($('#igo')) $('#igo').onclick = () => busy($('#igo'), async () => {
-      const r = await api('/uyeler/ice-aktar', { method: 'POST', body: { rows } });
-      $('#iprev').innerHTML = `<div class="ok" role="status"><b>${r.created.length}</b> üye eklendi${r.skipped.length ? `, <b>${r.skipped.length}</b> satır atlandı` : ''}.</div>
+      const r = await api('/uyeler/ice-aktar', { method: 'POST', body: { rows, send_email: $('#imail').checked } });
+      $('#iprev').innerHTML = `<div class="ok" role="status"><b>${r.created.length}</b> üye eklendi${r.skipped.length ? `, <b>${r.skipped.length}</b> satır atlandı` : ''}.${r.mailed ? ` <b>${r.mailed}</b> davet e-postası gönderim sırasına alındı.` : ''}</div>
         ${r.skipped.length ? `<details><summary>Atlanan satırlar</summary><ul>${r.skipped.map((s) => `<li>Satır ${s.row + 1}${s.name ? ` (${esc(s.name)})` : ''}: ${esc(s.reason)}</li>`).join('')}</ul></details>` : ''}
         ${r.created.length ? `<p style="margin:0">Davet bağlantıları <b>30 gün</b> geçerli. Listeyi indirip e-posta ya da WhatsApp ile gönderebilirsiniz.</p><div class="actions"><button class="btn" type="button" id="idl">Davet listesini indir (CSV)</button></div>` : ''}`;
       if ($('#idl')) $('#idl').onclick = () => downloadCSV(`davet-baglantilari-${todayTR()}.csv`, [['Ad Soyad', 'Kullanıcı adı', 'E-posta', 'Davet bağlantısı'], ...r.created.map((c) => [c.name, c.login, c.email, c.invite_url])]);
@@ -323,15 +324,16 @@ async function viewUye(id) {
     <label class="field"><span>Durum</span><select name="member_status">${Object.entries(MSTAT).map(([k, v]) => `<option value="${k}" ${u.member_status === k ? 'selected' : ''}>${v}</option>`).join('')}</select><small>Mezunların karnesi ve sertifikaları korunur.</small></label>
     <div class="actions"><button class="btn" type="submit">Kaydet</button></div></form>
    <div class="card"><h2>${u.activated ? 'Şifre sıfırlama' : 'Davet'}</h2><p style="margin:0">${u.activated ? 'Üye şifresini unuttuysa bir bağlantı oluşturup gönderin; bağlantıyla yeni şifre belirler.' : u.invite_pending ? 'Davet gönderildi, üye henüz hesabını etkinleştirmedi.' : 'Üye hesabını henüz etkinleştirmedi.'}</p>
+    ${u.email || /@/.test(u.login) ? `<label class="check"><input type="checkbox" id="uinvm" checked> Bağlantıyı ${esc(u.email || u.login)} adresine e-postayla da gönder</label>` : ''}
     <div class="actions"><button class="btn line sm" type="button" id="uinv">${u.activated ? 'Sıfırlama bağlantısı oluştur' : 'Yeni davet bağlantısı oluştur'}</button></div><div id="uinvr"></div></div>
    ${can('takdir') ? `<form class="card" id="upf" novalidate><h2>Puan ver</h2><div class="row2"><label class="field"><span>Puan</span><input type="number" name="amount" value="10" step="1"></label><label class="field"><span>Gerekçe</span><input type="text" name="reason" maxlength="200" placeholder="Örn. Atölye hazırlığına destek"></label></div><div class="actions"><button class="btn line sm" type="submit">Puanı ver</button><a class="btn ghost sm" href="#sertifikalar/ver/${u.id}">Sertifika ver</a></div></form>` : ''}
   </div></div>`, `<a class="btn line" href="#uyeler">Tüm üyeler</a>`);
   $$('tr[data-href]').forEach((tr) => (tr.onclick = () => (location.hash = tr.dataset.href)));
   $('#uf').onsubmit = (e) => { e.preventDefault(); busy($('button', e.target), async () => { await api('/uyeler/' + id, { method: 'PUT', body: formData(e.target) }); toast('Kaydedildi.'); viewUye(id); }); };
   $('#uinv').onclick = () => busy($('#uinv'), async () => {
-    const r = await api(`/uyeler/${id}/davet`, { method: 'POST', body: {} });
+    const r = await api(`/uyeler/${id}/davet`, { method: 'POST', body: { send_email: !!$('#uinvm')?.checked } });
     const msg = `Merhaba ${u.name.split(' ')[0]}, Gönül Elçileri üye hesabın için şifreni bu bağlantıdan belirleyebilirsin: ${r.invite_url}`;
-    $('#uinvr').innerHTML = `<label class="field"><span>Bağlantı (${r.days} gün geçerli)</span><input type="text" readonly value="${esc(r.invite_url)}"></label>
+    $('#uinvr').innerHTML = `${r.mailed ? '<div class="ok" role="status">E-posta gönderim sırasına alındı.</div>' : ''}<label class="field"><span>Bağlantı (${r.days} gün geçerli)</span><input type="text" readonly value="${esc(r.invite_url)}"></label>
       <div class="actions"><button class="btn sm" type="button" id="ucp">Kopyala</button><a class="btn line sm" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">WhatsApp ile gönder</a>${u.email ? `<a class="btn ghost sm" href="mailto:${esc(u.email)}?subject=${encodeURIComponent('Gönül Elçileri üye hesabın')}&body=${encodeURIComponent(msg)}">E-posta ile gönder</a>` : ''}</div>`;
     $('#ucp').onclick = () => copy(r.invite_url);
   });
@@ -635,6 +637,87 @@ async function viewRaporlar() {
   $('#rcsv').onclick = () => downloadCSV(`gonul-elcileri-rapor-${RF.bas}-${RF.bit}.csv`, [['Proje', 'Faaliyet', 'Gönüllü', 'Onaylı saat', 'Geldi', 'Gelmedi'], ...d.projects.map((p) => [p.project, p.activities, p.people, String(p.hours).replace('.', ','), p.came, p.absent]), [], ['Toplam onaylı saat', String(d.hours).replace('.', ',')], ['Katılan gönüllü', d.active_people], ['Katılım oranı (%)', d.attendance_rate ?? '']]);
 }
 
+// ================= E-POSTA =================
+const MAILST = { bekliyor: ['Bekliyor', 'b-pend'], gonderildi: ['Gönderildi', 'b-pub'], hata: ['Gönderilemedi', 'b-off'], iptal: ['İptal', 'b-draft'] };
+const MODE = { kapali: 'Kapalı – e-postalar kuyrukta bekler', webhook: 'Webhook – site her e-postayı bir adrese gönderir', cekme: 'Çekme – dış gönderici kuyruğu API ile alır' };
+const MF = { durum: '' };
+async function viewEposta() {
+  const d = await api('/eposta' + (MF.durum ? '?durum=' + MF.durum : ''));
+  const st = d.settings, c = d.counts;
+  const live = st.mode === 'webhook' ? !!st.webhook_url && d.has_secret : st.mode === 'cekme' ? d.has_key : false;
+  const origin = location.origin;
+  shell('eposta', 'E-posta', 'Sistemin gönderdiği e-postalar (davet, kayıt, hatırlatma, sertifika, ödül). Gönderim bağlanana kadar e-postalar kuyrukta bekler; ' + d.expire_days + ' gün içinde gönderilemeyen iptal olur.', `
+   <div class="stats">${stat(c.bekliyor || 0, 'bekliyor')}${stat(c.gonderildi || 0, 'gönderildi')}${stat(c.hata || 0, 'gönderilemedi')}${stat(c.iptal || 0, 'iptal')}</div>
+   <div class="${live ? 'ok' : 'warn'}" role="status">${live ? `Gönderim bağlı: <b>${esc(MODE[st.mode].split(' – ')[0])}</b>.` : st.mode === 'kapali' ? 'Gönderim henüz bağlanmadı. E-postalar hazırlanıp kuyrukta bekliyor; bağlantı kurulunca gönderilir.' : 'Seçilen yöntem için ayar eksik (adres ya da anahtar).'}</div>
+   <div class="cols"><div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+    <div class="card"><h2>Kuyruk</h2>
+     <div class="actions" style="margin-top:0">${['', 'bekliyor', 'gonderildi', 'hata', 'iptal'].map((k) => `<button type="button" class="btn ${MF.durum === k ? '' : 'ghost'} sm" data-f="${k}">${k ? MAILST[k][0] : 'Tümü'}</button>`).join('')}</div>
+     ${d.items.length ? `<ul class="mlist">${d.items.map((m) => `<li><div class="mrow"><b>${esc(m.subject)}</b>${bdg(MAILST, m.status)}</div>
+       <small class="hint">${esc(m.to_name ? m.to_name + ' · ' : '')}${esc(m.to_email)} · ${dt(new Date(Date.parse(m.created_at) + 3 * 3600e3).toISOString().slice(0, 16))}${m.attempts > 1 ? ` · ${m.attempts} deneme` : ''}</small>${m.last_error && m.status !== 'gonderildi' ? `<small class="merr">${esc(m.last_error)}</small>` : ''}
+       <div class="mact"><button class="btn ghost sm" type="button" data-v="${m.id}">Gör</button>${m.status === 'hata' || m.status === 'iptal' ? `<button class="btn ghost sm" type="button" data-r="${m.id}">Tekrar dene</button>` : ''}${m.status === 'bekliyor' ? `<button class="btn ghost sm" type="button" data-c="${m.id}">İptal et</button>` : ''}</div></li>`).join('')}</ul>` : empty('Bu listede e-posta yok.')}
+     <div class="actions">${live && st.mode === 'webhook' ? '<button class="btn sm" type="button" id="mrun">Kuyruğu şimdi gönder</button>' : ''}<button class="btn line sm" type="button" id="mrem">Yarının hatırlatmalarını oluştur</button>${c.hata ? '<button class="btn ghost sm" type="button" id="mra">Gönderilemeyenleri tekrar dene</button>' : ''}${c.bekliyor ? '<button class="btn ghost sm" type="button" id="mca">Bekleyenlerin hepsini iptal et</button>' : ''}</div>
+     <div id="mview"></div></div>
+    <div class="card"><h2>Şablonlar</h2><p class="hint" style="margin:0">Örnek verilerle önizleme. Metinler sistemde sabit; değişiklik isterseniz geliştiriciye iletin.</p>
+     <label class="field"><span>Şablon</span><select id="mtpl">${Object.entries(d.events).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}<option value="deneme">Deneme e-postası</option></select></label><div id="mtplv"></div></div>
+   </div><div style="display:flex;flex-direction:column;gap:20px">
+    <form class="card" id="mset" novalidate><h2>Gönderim ayarı</h2>
+     <fieldset class="field"><legend>Yöntem</legend>${Object.entries(MODE).map(([k, v]) => `<label class="check"><input type="radio" name="mode" value="${k}" ${st.mode === k ? 'checked' : ''}> ${esc(v)}</label>`).join('')}</fieldset>
+     <label class="field"><span>Webhook adresi</span><input type="url" name="webhook_url" value="${esc(st.webhook_url)}" placeholder="https://…" maxlength="300"><small>Yalnızca webhook yönteminde. Sunucudaki gönderici için http://127.0.0.1:PORT/… da olur.</small></label>
+     <label class="field"><span>Gönderen adı</span><input type="text" name="from_name" value="${esc(st.from_name)}" maxlength="80"></label>
+     <label class="field"><span>Yanıt adresi (isteğe bağlı)</span><input type="email" name="reply_to" value="${esc(st.reply_to)}" maxlength="120" placeholder="iletisim@…"></label>
+     <fieldset class="field"><legend>Kendiliğinden gidecek e-postalar</legend>${d.auto_events.map((k) => `<label class="check"><input type="checkbox" name="a_${k}" ${st.auto[k] !== false ? 'checked' : ''}> ${esc(d.events[k])}</label>`).join('')}<small>Davet ve şifre bağlantısı yalnızca siz "e-postayla gönder" dediğinizde gider.</small></fieldset>
+     <div class="actions"><button class="btn" type="submit">Kaydet</button></div></form>
+    <div class="card"><h2>Anahtarlar</h2>
+     <p style="margin:0"><b>Webhook gizli anahtarı:</b> ${d.has_secret ? 'oluşturuldu' : 'yok'}<br><b>Çekme API anahtarı:</b> ${d.has_key ? 'oluşturuldu' : 'yok'}</p>
+     <p class="hint" style="margin:0">Anahtar yalnızca oluşturulduğu an bir kez gösterilir. Yenisini oluşturursanız eskisi çalışmaz.</p>
+     <div class="actions"><button class="btn line sm" type="button" id="msec">Webhook anahtarı oluştur</button><button class="btn line sm" type="button" id="mkey">API anahtarı oluştur</button></div><div id="mkeyv"></div></div>
+    <form class="card" id="mtest" novalidate><h2>Deneme e-postası</h2><label class="field"><span>Alıcı</span><input type="email" name="to" required maxlength="120"></label><div class="actions"><button class="btn line sm" type="submit">Gönder</button></div><div id="mtestv"></div></form>
+    <div class="card"><h2>Bağlantı rehberi</h2><details><summary>Gönderici kuracak kişi için</summary>
+     <p><b>Webhook:</b> Site her e-posta için ayarlanan adrese <code>POST</code> yapar. Başlık: <code>Authorization: Bearer &lt;webhook anahtarı&gt;</code>. Gövde (JSON):</p>
+     <pre class="code">{ "id": 12, "to": "ayse@ornek.org", "to_name": "Ayşe Yılmaz",
+  "subject": "…", "html": "…", "text": "…",
+  "from_name": "${esc(st.from_name)}", "reply_to": ${st.reply_to ? `"${esc(st.reply_to)}"` : 'null'}, "template": "davet" }</pre>
+     <p>2xx yanıt = gönderildi. Başka yanıt ya da 10 sn'de yanıt yoksa ${'5'} kez denenir. Panelde bir işlem yapıldığında ve "Kuyruğu şimdi gönder" ile çalışır; düzenli çalışması için sunucuda dakikada bir şu çağrılabilir:</p>
+     <pre class="code">curl -s -X POST ${esc(origin)}/api/eposta/isle -H "x-eposta-anahtar: &lt;API anahtarı&gt;"</pre>
+     <p><b>Çekme:</b> Gönderici bekleyenleri alır, gönderir, sonucu bildirir (alınanlar 10 dk başkasına verilmez):</p>
+     <pre class="code">curl -s "${esc(origin)}/api/eposta/cek?adet=25" -H "x-eposta-anahtar: &lt;API anahtarı&gt;"
+# → { "from_name": "…", "reply_to": null, "items": [ { "id", "to", "to_name", "subject", "html", "text", "template" } ] }
+
+curl -s -X POST ${esc(origin)}/api/eposta/bildir -H "x-eposta-anahtar: &lt;API anahtarı&gt;" \\
+  -H "content-type: application/json" -d '{"sonuclar":[{"id":12,"ok":true},{"id":13,"ok":false,"hata":"…"}]}'</pre>
+     <p class="hint">Çekme çağrısı yarının faaliyet hatırlatmalarını da kendiliğinden kuyruğa ekler.</p></details></div>
+   </div></div>`);
+  $$('[data-f]').forEach((b) => (b.onclick = () => { MF.durum = b.dataset.f; viewEposta(); }));
+  const frame = (html) => { const f = document.createElement('iframe'); f.setAttribute('sandbox', ''); f.className = 'mailf'; f.title = 'E-posta önizlemesi'; f.srcdoc = html; return f; };
+  $$('[data-v]').forEach((b) => (b.onclick = async () => {
+    const { mail } = await api('/eposta/' + b.dataset.v);
+    const v = $('#mview'); v.innerHTML = `<h3 style="margin:16px 0 6px">${esc(mail.subject)}</h3><p class="hint" style="margin:0 0 8px">Alıcı: ${esc(mail.to_email)}</p>`; v.appendChild(frame(mail.html)); v.scrollIntoView({ behavior: 'smooth' });
+  }));
+  $$('[data-r]').forEach((b) => (b.onclick = () => busy(b, async () => { await api(`/eposta/${b.dataset.r}/tekrar`, { method: 'POST', body: {} }); toast('Yeniden sıraya alındı.'); viewEposta(); })));
+  $$('[data-c]').forEach((b) => (b.onclick = () => busy(b, async () => { await api(`/eposta/${b.dataset.c}/iptal`, { method: 'POST', body: {} }); viewEposta(); })));
+  if ($('#mra')) $('#mra').onclick = () => busy($('#mra'), async () => { await api('/eposta/toplu', { method: 'POST', body: { action: 'tekrar' } }); viewEposta(); });
+  if ($('#mca')) $('#mca').onclick = () => { if (confirm('Bekleyen tüm e-postalar iptal edilsin mi?')) busy($('#mca'), async () => { await api('/eposta/toplu', { method: 'POST', body: { action: 'iptal' } }); viewEposta(); }); };
+  if ($('#mrun')) $('#mrun').onclick = () => busy($('#mrun'), async () => {
+    let sent = 0, failed = 0, r;
+    do { r = await api('/eposta/isle', { method: 'POST', body: {} }); sent += r.sent || 0; failed += r.failed || 0; } while (!r.skipped && r.remaining > 0 && (r.sent || 0) > 0);
+    toast(`${sent} gönderildi${failed ? `, ${failed} gönderilemedi` : ''}.`, !!failed); viewEposta();
+  });
+  $('#mrem').onclick = () => busy($('#mrem'), async () => { const r = await api('/eposta/hatirlat', { method: 'POST', body: {} }); toast(r.queued ? `${r.queued} hatırlatma kuyruğa alındı.` : 'Yarın için hatırlatılacak kayıt yok.'); viewEposta(); });
+  const tpl = async () => { const r = await api('/eposta/sablon/' + $('#mtpl').value); const v = $('#mtplv'); v.innerHTML = `<p style="margin:8px 0"><b>Konu:</b> ${esc(r.subject)}</p>`; v.appendChild(frame(r.html)); };
+  $('#mtpl').onchange = tpl; tpl();
+  $('#mset').onsubmit = (e) => { e.preventDefault(); busy($('button[type=submit]', e.target), async () => {
+    const f = formData(e.target); const auto = {}; d.auto_events.forEach((k) => (auto[k] = !!e.target['a_' + k].checked));
+    await api('/eposta', { method: 'PUT', body: { mode: f.mode, webhook_url: f.webhook_url, from_name: f.from_name, reply_to: f.reply_to, auto } }); toast('Kaydedildi.'); viewEposta();
+  }); };
+  const showKey = (label, k) => { $('#mkeyv').innerHTML = `<label class="field"><span>${label} (şimdi kopyalayın, bir daha gösterilmez)</span><input type="text" readonly value="${esc(k)}"></label><div class="actions"><button class="btn sm" type="button" id="mkcp">Kopyala</button></div>`; $('#mkcp').onclick = () => copy(k); };
+  $('#msec').onclick = () => { if (!d.has_secret || confirm('Yeni anahtar oluşturulursa eskisi çalışmaz. Devam edilsin mi?')) busy($('#msec'), async () => { const r = await api('/eposta/gizli', { method: 'POST', body: {} }); d.has_secret = true; showKey('Webhook anahtarı', r.secret); }); };
+  $('#mkey').onclick = () => { if (!d.has_key || confirm('Yeni anahtar oluşturulursa eskisi çalışmaz. Devam edilsin mi?')) busy($('#mkey'), async () => { const r = await api('/eposta/anahtar', { method: 'POST', body: {} }); d.has_key = true; showKey('API anahtarı', r.key); }); };
+  $('#mtest').onsubmit = (e) => { e.preventDefault(); busy($('button', e.target), async () => {
+    const r = await api('/eposta/deneme', { method: 'POST', body: formData(e.target) });
+    $('#mtestv').innerHTML = r.status === 'gonderildi' ? '<div class="ok" role="status">Gönderildi.</div>' : r.skipped ? '<div class="warn" role="status">Kuyruğa alındı. Webhook bağlı olmadığı için şimdi gönderilmedi; çekme yönteminde gönderici alınca gider.</div>' : `<div class="warn" role="status">Gönderilemedi: ${esc(r.last_error || 'bilinmeyen hata')}</div>`;
+  }); };
+}
+
 // ================= YÖNLENDİRME =================
 window.GE_DAVET = viewDavet;
 window.GE_ROUTE = async (a, b, c) => {
@@ -651,6 +734,7 @@ window.GE_ROUTE = async (a, b, c) => {
   if (a === 'sertifikalar' && can('takdir')) return viewSertifikalar(b, c);
   if (a === 'takdir' && can('takdir')) return viewTakdir(b, c);
   if (a === 'raporlar' && (can('uyeler') || can('faaliyet'))) return viewRaporlar();
+  if (a === 'eposta' && can('users')) return viewEposta();
   return false;
 };
 }

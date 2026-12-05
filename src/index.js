@@ -2,6 +2,7 @@ import { HttpError, json } from './util.js';
 import { ensureDb } from './db.js';
 import { verifyPage } from './verify.js';
 import { handleApi } from './api.js';
+import { flushQueue } from './mail.js';
 import { renderPage, notFoundPage, serveMedia } from './render.js';
 
 const SECURITY = {
@@ -17,7 +18,7 @@ function withHeaders(res, extra = {}) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     // Kendi sunucumuzda (Caddy arkasında) çalışırken asıl protokol bu başlıkta gelir
     if (url.protocol === 'http:' && req.headers.get('x-forwarded-proto') === 'https') url.protocol = 'https:';
@@ -43,7 +44,12 @@ export default {
 
       await ensureDb(env);
 
-      if (path.startsWith('/api/')) return withHeaders(await handleApi(req, env, url));
+      if (path.startsWith('/api/')) {
+        const res = withHeaders(await handleApi(req, env, url));
+        // Panelde bir değişiklik olduysa (yeni e-posta kuyruğa girmiş olabilir) webhook'a arka planda gönder
+        if (req.method !== 'GET' && ctx?.waitUntil && !path.startsWith('/api/eposta/')) ctx.waitUntil(flushQueue(env));
+        return res;
+      }
 
       if (/^\/dogrula(\/[A-Z0-9-]{0,14})?$/.test(path)) return withHeaders(verifyPage());
 

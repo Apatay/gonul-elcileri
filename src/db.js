@@ -30,6 +30,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS periods(id INTEGER PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'ay', starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, thanks_limit INTEGER NOT NULL DEFAULT 3, status TEXT NOT NULL DEFAULT 'acik', created_by INTEGER, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS thanks(id INTEGER PRIMARY KEY, period_id INTEGER NOT NULL, from_user INTEGER NOT NULL, to_user INTEGER NOT NULL, message TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, UNIQUE(period_id, from_user, to_user))`,
   `CREATE TABLE IF NOT EXISTS awards(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT NOT NULL, period_id INTEGER, note TEXT, given_by INTEGER, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS email_outbox(id INTEGER PRIMARY KEY, to_email TEXT NOT NULL, to_name TEXT, user_id INTEGER, template TEXT NOT NULL, subject TEXT NOT NULL, html TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'bekliyor', attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, locked_until INTEGER, created_at TEXT NOT NULL, sent_at TEXT)`,
+  `CREATE INDEX IF NOT EXISTS email_outbox_status ON email_outbox(status, id)`,
   `CREATE TABLE IF NOT EXISTS presentations(id INTEGER PRIMARY KEY, title TEXT NOT NULL, data TEXT NOT NULL, author INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT)`,
 ];
 
@@ -58,6 +60,14 @@ async function migrate(env) {
   if (ver < 3) await migrateV3(env);
   if (ver < 4) await migrateV4(env);
   if (ver < 5) await migrateV5(env);
+  if (ver < 6) await migrateV6(env);
+}
+
+// Sürüm 6: e-posta kuyruğu (tablo SCHEMA'da), hatırlatma işareti
+async function migrateV6(env) {
+  const db = env.DB;
+  try { await db.prepare(`ALTER TABLE participations ADD COLUMN reminded_at TEXT`).run(); } catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
+  await db.prepare(`INSERT INTO settings(key,value) VALUES('schema','6') ON CONFLICT(key) DO UPDATE SET value='6'`).run();
 }
 
 // Sürüm 5: üye sistemi (profil, davet), faaliyet/yoklama, sertifika, puan, teşekkür, ödül; yöneticilere yeni yetkiler

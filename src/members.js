@@ -2,6 +2,7 @@
 import { HttpError, json, now, str, num, randomId, sha256 } from './util.js';
 import { need, can, hashPassword, checkPassword, normLogin, createSession, rateLimit, recordAttempt } from './auth.js';
 import { getSetting, setSetting, listProjects } from './db.js';
+import { queueMail } from './mail.js';
 
 const body = async (req) => { try { return await req.json(); } catch { throw new HttpError(400, 'Geçersiz istek.'); } };
 const J = (v, d) => { try { const x = JSON.parse(v ?? ''); return x ?? d; } catch { return d; } };
@@ -56,13 +57,17 @@ function activityOut(a) {
   const { qr_secret, ...r } = a;
   return { ...r, responsible: J(a.responsible, []), self_signup: !!a.self_signup, walkin: !!a.walkin };
 }
-async function promoteWaitlist(env, act) {
+async function promoteWaitlist(env, act, origin) {
   if (!act.capacity) return;
   const n = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM participations WHERE activity_id=? AND status IN ('kayitli','geldi')`).bind(act.id).first()).n;
   if (n >= act.capacity) return;
-  const w = await env.DB.prepare(`SELECT id FROM participations WHERE activity_id=? AND status='yedek' ORDER BY id LIMIT ?`).bind(act.id, act.capacity - n).all();
-  for (const r of w.results) await env.DB.prepare(`UPDATE participations SET status='kayitli', updated_at=? WHERE id=?`).bind(now(), r.id).run();
+  const w = await env.DB.prepare(`SELECT p.id, u.id AS uid, u.name, u.login, u.email FROM participations p JOIN users u ON u.id=p.user_id WHERE p.activity_id=? AND p.status='yedek' ORDER BY p.id LIMIT ?`).bind(act.id, act.capacity - n).all();
+  for (const r of w.results) {
+    await env.DB.prepare(`UPDATE participations SET status='kayitli', updated_at=? WHERE id=?`).bind(now(), r.id).run();
+    if (act.status === 'acik' && trMs(act.starts_at) > Date.now()) await queueMail(env, { template: 'yedek', user: { id: r.uid, name: r.name, login: r.login, email: r.email }, data: actMail(act), origin });
+  }
 }
+const actMail = (a) => ({ title: a.title, starts_at: a.starts_at, place: a.place });
 
 // Katılım istatistikleri ve rozetler (onaylı saat = tamamlanmış faaliyette "geldi")
 async function statsFor(env, userIds) {
@@ -193,13 +198,15 @@ export async function handleMembers(req, env, user, path, url, ip) {
       const taken = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM participations WHERE activity_id=? AND status IN ('kayitli','geldi')`).bind(act.id).first()).n;
       const status = act.capacity && taken >= act.capacity ? 'yedek' : 'kayitli';
       await env.DB.prepare(`INSERT INTO participations(activity_id,user_id,status,created_at,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(activity_id,user_id) DO UPDATE SET status=excluded.status, updated_at=excluded.updated_at`).bind(act.id, user.id, status, now(), now()).run();
+      const me = await env.DB.prepare(`SELECT id, name, login, email FROM users WHERE id=?`).bind(user.id).first();
+      await queueMail(env, { template: 'kayit', user: me, data: { ...actMail(act), status }, origin: url.origin });
       return json({ ok: true, status });
     }
     if (method === 'DELETE') {
       if (!mine || !['kayitli', 'yedek'].includes(mine.status)) throw new HttpError(400, 'İptal edilecek bir kaydınız yok.');
       if (trMs(act.starts_at) < Date.now()) throw new HttpError(400, 'Faaliyet başladı; kayıt iptal edilemez. Sorumluya haber verin.');
       await env.DB.prepare(`UPDATE participations SET status='iptal', updated_at=? WHERE id=?`).bind(now(), mine.id).run();
-      await promoteWaitlist(env, act);
+      await promoteWaitlist(env, act, url.origin);
       return json({ ok: true, status: 'iptal' });
     }
   }
@@ -325,7 +332,9 @@ export async function handleMembers(req, env, user, path, url, ip) {
       created.push({ name, login, email, invite_url: `${origin}/panel#davet/${token}` });
     }
     for (const part of chunks(stmts, 50)) await env.DB.batch(part);
-    return json({ created, skipped });
+    let mailed = 0;
+    if (b.send_email) for (const c of created) if (c.email && (await queueMail(env, { template: 'davet', user: c, data: { url: c.invite_url, days: INVITE_DAYS }, force: true }))) mailed++;
+    return json({ created, skipped, mailed });
   }
   if ((m = path.match(/^\/api\/uyeler\/(\d+)(\/davet)?$/))) {
     need(user, 'uyeler');
@@ -335,7 +344,10 @@ export async function handleMembers(req, env, user, path, url, ip) {
     if (m[2] && method === 'POST') {
       const token = randomId(24);
       await env.DB.prepare(`UPDATE users SET invite_hash=?, invite_expires=? WHERE id=?`).bind(await sha256(token), Date.now() + INVITE_DAYS * 864e5, id).run();
-      return json({ invite_url: `${url.origin}/panel#davet/${token}`, days: INVITE_DAYS, activated: u.pass !== '' });
+      const b = await req.json().catch(() => ({}));
+      const invite_url = `${url.origin}/panel#davet/${token}`;
+      const mailed = b?.send_email ? !!(await queueMail(env, { template: u.pass !== '' ? 'sifirlama' : 'davet', user: u, data: { url: invite_url, days: INVITE_DAYS }, force: true })) : false;
+      return json({ invite_url, days: INVITE_DAYS, activated: u.pass !== '', mailed });
     }
     if (!m[2] && method === 'GET') {
       const st = (await statsFor(env, [id])).get(id);
@@ -398,7 +410,7 @@ export async function handleMembers(req, env, user, path, url, ip) {
       const a = activityInput(await body(req));
       await env.DB.prepare(`UPDATE activities SET title=?, project=?, starts_at=?, ends_at=?, place=?, capacity=?, hours=?, description=?, self_signup=?, walkin=?, responsible=?, updated_at=? WHERE id=?`)
         .bind(a.title, a.project, a.starts_at, a.ends_at, a.place, a.capacity, a.hours, a.description, a.self_signup, a.walkin, a.responsible, now(), act.id).run();
-      await promoteWaitlist(env, { ...act, capacity: a.capacity });
+      await promoteWaitlist(env, { ...act, capacity: a.capacity }, url.origin);
       return json({ ok: true });
     }
     if (!sub && method === 'DELETE') {
@@ -429,12 +441,12 @@ export async function handleMembers(req, env, user, path, url, ip) {
       const checkin = status === 'geldi' && p.status !== 'geldi' ? now() : status === 'geldi' ? p.checkin_at : null;
       await env.DB.prepare(`UPDATE participations SET status=?, role=?, hours=?, note=?, checkin_at=?, checkin_method=CASE WHEN ?='geldi' AND status<>'geldi' THEN 'elle' ELSE checkin_method END, marked_by=?, updated_at=? WHERE id=?`)
         .bind(status, role, hours, note, checkin, status, user.id, now(), p.id).run();
-      if (['iptal', 'gelmedi'].includes(status)) await promoteWaitlist(env, act);
+      if (['iptal', 'gelmedi'].includes(status)) await promoteWaitlist(env, act, url.origin);
       return json({ ok: true });
     }
     if (sub === 'liste' && uid && method === 'DELETE') {
       await env.DB.prepare(`DELETE FROM participations WHERE activity_id=? AND user_id=? AND status<>'geldi'`).bind(act.id, uid).run();
-      await promoteWaitlist(env, act);
+      await promoteWaitlist(env, act, url.origin);
       return json({ ok: true });
     }
     if (sub === 'qr' && method === 'GET') {
@@ -508,7 +520,7 @@ export async function handleMembers(req, env, user, path, url, ip) {
     const description = str(b.description, 400) || null;
     const out = [];
     for (const part of chunks(list)) {
-      const { results: us } = await env.DB.prepare(`SELECT id, name FROM users WHERE id IN (${inList(part)})`).bind(...part).all();
+      const { results: us } = await env.DB.prepare(`SELECT id, name, login, email FROM users WHERE id IN (${inList(part)})`).bind(...part).all();
       const hoursMap = new Map();
       if (mode === 'proje' || mode === 'toplam') {
         const { results: hs } = await env.DB.prepare(`SELECT p.user_id, SUM(COALESCE(p.hours, a.hours)) AS h FROM participations p JOIN activities a ON a.id=p.activity_id WHERE p.status='geldi' AND a.status='tamamlandi' AND p.user_id IN (${inList(part)}) ${mode === 'proje' && project ? 'AND a.project=?' : ''} GROUP BY p.user_id`)
@@ -520,11 +532,12 @@ export async function handleMembers(req, env, user, path, url, ip) {
         const code = certCode();
         const hours = mode === 'sabit' ? fixed : mode === 'yok' ? null : hoursMap.get(u.id) || 0;
         stmts.push(env.DB.prepare(`INSERT INTO certificates(code,user_id,name,title,kind,project,hours,description,issued_on,issued_at,issued_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).bind(code, u.id, u.name, title, kind, project, hours, description, issued_on, now(), user.id));
-        out.push({ code, name: u.name });
+        out.push({ code, name: u.name, u });
       }
       await env.DB.batch(stmts);
     }
-    return json({ ok: true, issued: out });
+    for (const c of out) await queueMail(env, { template: 'sertifika', user: c.u, data: { title, verify_url: `${url.origin}/dogrula/${c.code}` }, origin: url.origin });
+    return json({ ok: true, issued: out.map(({ code, name }) => ({ code, name })) });
   }
   if ((m = path.match(/^\/api\/sertifikalar\/(\d+)\/(iptal|geri-al)$/)) && method === 'POST') {
     need(user, 'takdir');
@@ -623,6 +636,8 @@ export async function handleMembers(req, env, user, path, url, ip) {
     const title = str(b.title, 100);
     if (!uid || !title) throw new HttpError(400, 'Kişi ve ödül adı gerekli.');
     const r = await env.DB.prepare(`INSERT INTO awards(user_id,title,period_id,note,given_by,created_at) VALUES(?,?,?,?,?,?)`).bind(uid, title, parseInt(b.period_id, 10) || null, str(b.note, 300) || null, user.id, now()).run();
+    const to = await env.DB.prepare(`SELECT id, name, login, email FROM users WHERE id=?`).bind(uid).first();
+    if (to) await queueMail(env, { template: 'odul', user: to, data: { title }, origin: url.origin });
     return json({ ok: true, id: r.meta.last_row_id });
   }
   if ((m = path.match(/^\/api\/oduller\/(\d+)$/)) && method === 'DELETE') {
