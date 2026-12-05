@@ -25,6 +25,8 @@ function toast(msg, bad) {
   clearTimeout(toastT); toastT = setTimeout(() => (t.className = ''), 3200);
 }
 const can = (p) => S.user && S.user.perms.includes(p);
+const SITE_PERMS = ['content', 'photos', 'projects', 'numbers', 'forms', 'appearance', 'users', 'sunum'];
+const isStaff = () => SITE_PERMS.some(can);
 const TR_M = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 function d8(iso) { if (!iso) return '–'; const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso); return `${d.getDate()} ${TR_M[d.getMonth()]} ${d.getFullYear()}`; }
 function ago(iso) {
@@ -68,6 +70,11 @@ const I = {
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>',
   bag: '<path d="M5 8h14l-1 13H6Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/>',
+  award: '<circle cx="12" cy="9" r="6"/><path d="M8.5 14 7 22l5-3 5 3-1.5-8"/>',
+  check: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
+  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7h-7M17 21v-3"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
   at: '<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/>',
   present: '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M7 12l3-3 3 2 4-4"/>',
@@ -107,6 +114,7 @@ function dropzone(el, input, onFiles) {
 
 // ---------- açılış ----------
 async function boot() {
+  if (/^#davet\/[a-f0-9]{48}$/.test(location.hash) && window.GE_DAVET) return window.GE_DAVET(location.hash.slice(7));
   try {
     const me = await api('/me');
     if (me.user) {
@@ -142,7 +150,7 @@ function viewLogin() {
     <p class="hint">Şifrenizi unuttuysanız yöneticinizden sıfırlamasını isteyin.</p>`);
   $('input', f).focus();
   f.onsubmit = (e) => { e.preventDefault(); busy($('button', f), async () => {
-    try { await api('/login', { method: 'POST', body: formData(f) }); location.hash = ''; boot(); }
+    try { await api('/login', { method: 'POST', body: formData(f) }); if (!/^#(yoklama|sertifika)\//.test(location.hash)) location.hash = ''; boot(); }
     catch (err) { showErr(f, err.message); }
   }); };
 }
@@ -189,7 +197,19 @@ async function logout() {
 
 // ---------- kabuk ----------
 const MENU = [
-  ['', 'Ana panel', 'home', null],
+  ['#', 'Benim'],
+  ['profil', 'Profilim ve karnem', 'user', null],
+  ['faaliyetlerim', 'Faaliyetler', 'check', null],
+  ['sertifikalarim', 'Sertifikalarım', 'award', null],
+  ['tesekkur', 'Teşekkür et', 'heart', null],
+  ['#', 'Gönüllü yönetimi'],
+  ['uyeler', 'Üyeler', 'users', 'uyeler'],
+  ['faaliyetler', 'Faaliyet ve yoklama', 'qr', 'faaliyet'],
+  ['sertifikalar', 'Sertifikalar', 'award', 'takdir'],
+  ['takdir', 'Puan ve takdir', 'star', 'takdir'],
+  ['raporlar', 'Raporlar', 'chart', ['uyeler', 'faaliyet']],
+  ['#', 'Site yönetimi'],
+  ['', 'Ana panel', 'home', 'admin'],
   ['etkinlikler', 'Etkinlikler', 'cal', 'content'],
   ['projeler', 'Projeler', 'folder', 'projects'],
   ['ortaklar', 'Sponsor ve ortaklar', 'star', 'projects'],
@@ -205,7 +225,10 @@ const MENU = [
   ['kvkk', 'KVKK metni', 'shield', 'appearance'],
 ];
 function shell(active, title, sub, content, extra = '') {
-  const items = MENU.filter(([, , , p]) => !p || can(p)).map(([h, t, k]) => {
+  const visible = (p) => !p || (p === 'admin' ? isStaff() : Array.isArray(p) ? p.some(can) : can(p));
+  const rows = MENU.filter(([h, , , p]) => h === '#' || visible(p));
+  const items = rows.filter((r, i) => r[0] !== '#' || (rows[i + 1] && rows[i + 1][0] !== '#')).map(([h, t, k]) => {
+    if (h === '#') return `<span class="navh">${t}</span>`;
     const count = h === 'formlar' && S.counts.newForms ? `<span class="count">${S.counts.newForms}</span>` : h === 'etkinlikler' && S.counts.pending && can('publish') ? `<span class="count">${S.counts.pending}</span>` : '';
     return `<a href="#${h}" ${active === h ? 'aria-current="page"' : ''}>${ic(k, 20, active === h ? '#fff' : '#A9C2B6')}${t}${count}</a>`;
   }).join('');
@@ -232,7 +255,7 @@ async function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   const [a, b, c] = h.split('/');
   try {
-    if (a === '') return await viewDashboard();
+    if (a === '') return isStaff() ? await viewDashboard() : await window.GE_ROUTE('profil');
     if (a === 'etkinlikler' && can('content')) return await viewEvents();
     if (a === 'etkinlik' && can('content')) return await viewEventEdit(b);
     if (a === 'projeler' && can('projects')) return await viewProjects();
@@ -250,6 +273,7 @@ async function route() {
     if (a === 'iletisim' && can('appearance')) return await viewContact();
     if (a === 'kvkk' && can('appearance')) return await viewKvkk();
     if (a === 'hesabim') return viewAccount();
+    if (window.GE_ROUTE && (await window.GE_ROUTE(a, b, c)) !== false) return;
     shell('', 'Bu sayfaya erişiminiz yok', '', `<div class="card"><p style="margin:0">Bu bölüm için yetkiniz bulunmuyor. Gerekirse yöneticinizden yetki isteyin.</p><a class="btn" href="#" style="align-self:flex-start">Ana panele dön</a></div>`);
   } catch (e) { toast(e.message, true); }
 }
@@ -687,6 +711,9 @@ const PERM_HINT = {
   publish: 'İçerik doğrudan sitede yayınlanır; başkalarının içeriğini onaylar', projects: 'Proje metinleri, sponsor logoları ve Destek Ol ürünleri', numbers: 'Ana sayfa sayaçlarını değiştirebilir',
   forms: 'Kurumsal ve gönüllü başvurularını görür', appearance: 'Renk temasını değiştirebilir', users: 'Hesap açar, yetki ve etiket verir, açık rıza durumunu görür',
   sunum: 'Kurumlara 3 seçenekli sponsor sunumu hazırlar ve PDF alır',
+  uyeler: 'Üyeleri toplu ekler, davet bağlantısı oluşturur, profil ve karneleri görür',
+  faaliyet: 'Faaliyet açar, listeyi yönetir, QR ile yoklama alır, saatleri onaylar',
+  takdir: 'Sertifika, puan ve Haftanın/Ayın Gönüllüsü ödülünü verir; teşekkür dönemini açar',
 };
 function genPass() {
   const w = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -1375,7 +1402,7 @@ async function unzip(file) {
   return out;
 }
 const fmtMB = (b) => (b / 1048576).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' MB';
-const TABLE_TR = { settings: 'Ayarlar', projects: 'Projeler', events: 'Etkinlikler', partners: 'Sponsor ve ortaklar', products: 'Ürünler', forms: 'Gelen formlar', riza_versions: 'Rıza metni sürümleri', presentations: 'Sunumlar', consents: 'Rıza kayıtları', users: 'Kullanıcılar' };
+const TABLE_TR = { settings: 'Ayarlar', projects: 'Projeler', events: 'Etkinlikler', partners: 'Sponsor ve ortaklar', products: 'Ürünler', forms: 'Gelen formlar', riza_versions: 'Rıza metni sürümleri', presentations: 'Sunumlar', consents: 'Rıza kayıtları', activities: 'Faaliyetler', participations: 'Katılım kayıtları', certificates: 'Sertifikalar', points: 'Puanlar', periods: 'Teşekkür dönemleri', thanks: 'Teşekkürler', awards: 'Ödüller', users: 'Kullanıcılar ve üyeler' };
 async function pool(items, n, fn) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; await fn(items[k], k); } })); }
 
 async function viewYedek() {
@@ -1476,5 +1503,7 @@ async function viewYedek() {
   });
 }
 
-boot();
+window.GE = { $, $$, esc, api, toast, can, isStaff, S, ic, d8, ago, busy, formData, shell, logout, authShell, showErr, boot, route, ROLE_NAME, app, md, upload };
+// Üye ekranları (uye.js) da yüklendikten sonra başla
+document.addEventListener('DOMContentLoaded', boot);
 }

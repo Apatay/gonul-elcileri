@@ -4,7 +4,7 @@ import { HttpError, json, now } from './util.js';
 import { need } from './auth.js';
 
 // Yedeklenen tablolar (oturumlar ve giriş denemeleri hariç). Sıra: geri yüklemede kullanıcılar en sona kalır.
-export const BACKUP_TABLES = ['settings', 'projects', 'events', 'partners', 'products', 'forms', 'riza_versions', 'presentations', 'consents', 'users'];
+export const BACKUP_TABLES = ['settings', 'projects', 'events', 'partners', 'products', 'forms', 'riza_versions', 'presentations', 'consents', 'activities', 'participations', 'certificates', 'points', 'periods', 'thanks', 'awards', 'users'];
 const SKIP_SETTINGS = new Set(['schema']);
 const PAGE = 200;
 

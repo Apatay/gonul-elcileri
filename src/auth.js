@@ -11,8 +11,12 @@ export const PERMS = {
   appearance: 'Görünüm ayarları',
   users: 'Kullanıcı yönetimi',
   sunum: 'Sponsor sunumu hazırlama',
+  uyeler: 'Üye yönetimi (ekleme, davet, profiller)',
+  faaliyet: 'Faaliyet ve yoklama yönetimi',
+  takdir: 'Sertifika, puan ve ödül verme',
 };
 export const ROLES = {
+  uye: { name: 'Üye', perms: [] },
   gonullu: { name: 'Gönüllü', perms: ['content', 'photos', 'edit_own'] },
   editor: { name: 'Editör', perms: ['content', 'photos', 'edit_own', 'publish', 'projects', 'numbers', 'forms'] },
   yonetici: { name: 'Yönetici', perms: Object.keys(PERMS) },
@@ -79,7 +83,7 @@ export async function currentUser(req, env) {
 export function publicUser(u, withSid) {
   let perms = [];
   try { perms = JSON.parse(u.perms); } catch {}
-  const out = { id: u.id, name: u.name, login: u.login, role: u.role, perms, active: !!u.active, must_change: !!u.must_change, last_login: u.last_login, created_at: u.created_at };
+  const out = { id: u.id, name: u.name, login: u.login, role: u.role, perms, active: !!u.active, must_change: !!u.must_change, last_login: u.last_login, created_at: u.created_at, member_status: u.member_status || 'aktif' };
   if (withSid) out.sid = u.sid;
   return out;
 }

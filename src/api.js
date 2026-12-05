@@ -9,6 +9,7 @@ import { DEFAULT_KVKK } from './kvkk.js';
 import { DEFAULT_RIZA } from './riza.js';
 import { DEFAULT_CONTACT, normalizeContact } from './contact.js';
 import { handleBackup } from './backup.js';
+import { handleMembers } from './members.js';
 import { normalizeTheme, PRESETS, DEFAULT_THEME, contrast } from './theme.js';
 
 const MAX_MEDIA = 1_800_000;
@@ -93,6 +94,10 @@ export async function handleApi(req, env, url) {
     await setSetting(env, 'riza', { ...r, current: null, updated: { at: now(), by: user.name } });
     return rizaAdmin(env);
   }
+  // Üye sistemi, faaliyet/yoklama, sertifika, takdir (davet ve doğrulama oturumsuz)
+  const mr = await handleMembers(req, env, user, path, url, ip);
+  if (mr) return mr;
+
 
   // Buradan sonrası oturum ister
   need(user);
@@ -212,6 +217,7 @@ export async function handleApi(req, env, url) {
     const { results } = await env.DB.prepare(
       `SELECT u.*, c.version AS c_version, c.action AS c_action, c.at AS c_at FROM users u
        LEFT JOIN consents c ON c.id = (SELECT MAX(id) FROM consents WHERE user_id=u.id)
+       WHERE u.role <> 'uye'
        ORDER BY u.active DESC, u.role DESC, u.name`
     ).all();
     const cur = (await getSetting(env, 'riza', {})).current || null;

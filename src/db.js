@@ -19,6 +19,17 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS consents(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, version TEXT NOT NULL, action TEXT NOT NULL, at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS consents_user ON consents(user_id, id)`,
   `CREATE TABLE IF NOT EXISTS riza_versions(version TEXT PRIMARY KEY, text TEXT NOT NULL, published_at TEXT NOT NULL, by TEXT)`,
+  `CREATE TABLE IF NOT EXISTS activities(id INTEGER PRIMARY KEY, title TEXT NOT NULL, project TEXT, starts_at TEXT NOT NULL, ends_at TEXT, place TEXT, capacity INTEGER, hours REAL NOT NULL DEFAULT 0, description TEXT, status TEXT NOT NULL DEFAULT 'acik', self_signup INTEGER NOT NULL DEFAULT 1, walkin INTEGER NOT NULL DEFAULT 1, responsible TEXT NOT NULL DEFAULT '[]', qr_secret TEXT NOT NULL, created_by INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS activities_start ON activities(starts_at)`,
+  `CREATE TABLE IF NOT EXISTS participations(id INTEGER PRIMARY KEY, activity_id INTEGER NOT NULL, user_id INTEGER NOT NULL, role TEXT NOT NULL DEFAULT 'gonullu', status TEXT NOT NULL DEFAULT 'kayitli', hours REAL, checkin_at TEXT, checkin_method TEXT, marked_by INTEGER, note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(activity_id, user_id))`,
+  `CREATE INDEX IF NOT EXISTS participations_user ON participations(user_id)`,
+  `CREATE TABLE IF NOT EXISTS certificates(id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, user_id INTEGER NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'katilim', project TEXT, hours REAL, description TEXT, issued_on TEXT NOT NULL, issued_at TEXT NOT NULL, issued_by INTEGER, revoked_at TEXT, revoke_reason TEXT)`,
+  `CREATE INDEX IF NOT EXISTS certificates_user ON certificates(user_id)`,
+  `CREATE TABLE IF NOT EXISTS points(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, amount INTEGER NOT NULL, reason TEXT NOT NULL, activity_id INTEGER, given_by INTEGER, created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS points_user ON points(user_id)`,
+  `CREATE TABLE IF NOT EXISTS periods(id INTEGER PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'ay', starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, thanks_limit INTEGER NOT NULL DEFAULT 3, status TEXT NOT NULL DEFAULT 'acik', created_by INTEGER, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS thanks(id INTEGER PRIMARY KEY, period_id INTEGER NOT NULL, from_user INTEGER NOT NULL, to_user INTEGER NOT NULL, message TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, UNIQUE(period_id, from_user, to_user))`,
+  `CREATE TABLE IF NOT EXISTS awards(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, title TEXT NOT NULL, period_id INTEGER, note TEXT, given_by INTEGER, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS presentations(id INTEGER PRIMARY KEY, title TEXT NOT NULL, data TEXT NOT NULL, author INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT)`,
 ];
 
@@ -46,6 +57,25 @@ async function migrate(env) {
   if (ver < 2) await migrateV2(env);
   if (ver < 3) await migrateV3(env);
   if (ver < 4) await migrateV4(env);
+  if (ver < 5) await migrateV5(env);
+}
+
+// Sürüm 5: üye sistemi (profil, davet), faaliyet/yoklama, sertifika, puan, teşekkür, ödül; yöneticilere yeni yetkiler
+async function migrateV5(env) {
+  const db = env.DB;
+  for (const col of [`email TEXT`, `phone TEXT`, `profile TEXT NOT NULL DEFAULT '{}'`, `member_status TEXT NOT NULL DEFAULT 'aktif'`, `invite_hash TEXT`, `invite_expires INTEGER`]) {
+    try { await db.prepare(`ALTER TABLE users ADD COLUMN ${col}`).run(); } catch (e) { if (!/duplicate column/i.test(String(e.message))) throw e; }
+  }
+  const { results } = await db.prepare(`SELECT id, perms FROM users WHERE role='yonetici'`).all();
+  const stmts = [];
+  for (const u of results) {
+    let p = [];
+    try { p = JSON.parse(u.perms); } catch {}
+    const add = ['uyeler', 'faaliyet', 'takdir'].filter((x) => !p.includes(x));
+    if (add.length) stmts.push(db.prepare(`UPDATE users SET perms=? WHERE id=?`).bind(JSON.stringify([...p, ...add]), u.id));
+  }
+  stmts.push(db.prepare(`INSERT INTO settings(key,value) VALUES('schema','5') ON CONFLICT(key) DO UPDATE SET value='5'`));
+  await db.batch(stmts);
 }
 
 // Sürüm 4: kullanıcı etiketleri (yalnızca panelde), açık rıza kayıtları, sunumlar; yöneticilere 'sunum' yetkisi

@@ -1,5 +1,6 @@
 import { HttpError, json } from './util.js';
 import { ensureDb } from './db.js';
+import { verifyPage } from './verify.js';
 import { handleApi } from './api.js';
 import { renderPage, notFoundPage, serveMedia } from './render.js';
 
@@ -43,6 +44,8 @@ export default {
       await ensureDb(env);
 
       if (path.startsWith('/api/')) return withHeaders(await handleApi(req, env, url));
+
+      if (/^\/dogrula(\/[A-Z0-9-]{0,14})?$/.test(path)) return withHeaders(verifyPage());
 
       const mm = path.match(/^\/media\/([a-f0-9]{24}\.(?:jpg|png|webp))$/);
       if (mm) return withHeaders(await serveMedia(env, mm[1]));
